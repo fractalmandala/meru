@@ -35,7 +35,15 @@ The items are in order of priority. Each item must fit in one sprint. If an item
 | C-08 | Mention list speed in large projects. The chat mention list uses its own extra paths in the shared Quick Open `FileIndex`, and it checks each folder at each change of the query. | Follow-up from sprint 002, revision 1. A chat query replaces the cached extra paths of the last Quick Open search, and a project with many folders can make the list slow. | S |
 | D-13 | Make step 4 of `nested-svelte.e2e.mjs` stable. The step waits 10 seconds for a non-empty `layers` message on `fracta`. | Found in sprint 002. The step failed one time in five runs, with a machine load of about 5. | S |
 | C-09 | Fix the scroll of the model list in the chat panel. The wheel does not scroll the model list popover. | Found in the sprint 002 live check. | S |
-| C-10 | Richer filtered model picker. The model list gets a better filtered interface, after the user shows the wanted look. | Follow-up from the sprint 002 live check. | M |
+| C-10 | Richer filtered model picker, catalog style (user example, 2026-12-23). One popover above the composer, one flat list, no provider rail. The wheel scroll defect (C-09) is fixed in the same sprint, because both touch the same files.
+    - Search field at the top, across all providers.
+    - Filter chips under the search: "Favorites" first, then one chip per provider, each with the count. The chips scroll sideways.
+    - Rows have two lines: the model name (line 1) and gray metadata (line 2): the context window from `PiModel::context_label()`, and a small "reasoning" mark when `PiModel::reasoning` is true. A rounded tile on the left holds the first letter of the provider (Meru has no brand logos).
+    - A star on each row toggles a favorite and writes `favorite_models` in `pi-chat.json`. The active model row has a filled background and a check mark.
+    - Favorites show under a "FAVORITES" group header, above the other models.
+    - A footer row shows the total count, for example "92 models".
+    - The effort selector (thinking level) is not in the popover. It is a small "Low ▾" selector next to the model button in the chat footer, from the `ThinkingLevel` of `pi-chat.json`.
+    | Follow-up from the sprint 002 live check. The user gave two examples: a provider-rail settings panel (A) and a flat catalog (B). B fits Meru: the user picks among many models fast, and the popover stays anchored to the composer. | M |
 
 Lane (`/Users/amrit/projectguppy/lane-main`) is under the Apache 2.0 license. When a sprint takes code from Lane, it keeps the Lane license notice and adds a line to `NOTICE`.
 
