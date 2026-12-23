@@ -4,9 +4,17 @@ export const meta = {
   phases: [{ title: 'Plan' }, { title: 'Housekeeping' }, { title: 'Implement' }, { title: 'Test' }, { title: 'Verify' }, { title: 'Close' }]
 }
 
-// args: { mode: 'plan' | 'run', sprint: '001', slug: 'follow-active-project', backlog: 'D-01', date: 'YYYY-MM-DD', root?: string }
+// args: { mode: 'plan' | 'run', sprint: '001', slug: 'follow-active-project', backlog: 'D-01', date: 'YYYY-MM-DD', root?: string, model?: string }
 const ROOT = args.root || '/Users/amrit/fractaldesign/apps/meru'
 const MAX_FIX_ROUNDS = 3
+// an explicit model avoids the session default, which may be an offline local model
+const ROUTE = args.model ? { model: args.model } : {}
+// agent() turns recoverable failures into null: a missing result must stop the sprint, never pass silently
+async function step(prompt, opts) {
+  const out = await agent(prompt, { ...ROUTE, ...opts })
+  if (out === null || out === undefined) throw new Error(`Agent ${opts.label} returned no result. See the run's agent errors.`)
+  return out
+}
 for (const key of ['mode', 'sprint', 'slug', 'backlog', 'date']) {
   if (!args[key]) throw new Error(`Missing args.${key}`)
 }
@@ -42,7 +50,7 @@ const VERDICT = {
 
 if (args.mode === 'plan') {
   phase('Plan')
-  const spec = await agent(
+  const spec = await step(
     `${COMMON}
 Task: write the spec for this sprint. Follow ${SKILLS.writeSpecs}, with these changes for this program:
 - Write the product part and the technical part in ONE document at ${ROOT}/${SPEC}, with frontmatter type: spec, status: draft.
@@ -61,7 +69,7 @@ Return a short plain-English summary of the spec: the goal, the number of behavi
 if (args.mode !== 'run') throw new Error(`Unknown mode: ${args.mode}`)
 
 phase('Housekeeping')
-const before = await agent(
+const before = await step(
   `${COMMON}
 Task: housekeeping before the sprint starts.
 1. Make sure that ${ROOT}/${SPEC} exists and its frontmatter has status: approved. If not, stop and return "NOT APPROVED".
@@ -75,7 +83,7 @@ if (typeof before === 'string' && before.includes('NOT APPROVED')) {
 }
 
 phase('Implement')
-await agent(
+await step(
   `${COMMON}
 Starting state from housekeeping:
 ${before}
@@ -93,7 +101,7 @@ Do not commit. Return the list of changed files and the checks you ran with thei
 let verdict = null
 for (let round = 1; round <= MAX_FIX_ROUNDS; round++) {
   phase('Test')
-  await agent(
+  await step(
     `${COMMON}
 Task: test round ${round}. Follow ${SKILLS.e2e}. Write the test report to ${ROOT}/${TEST_REPORT} (frontmatter type: test-report). If the file exists, add a new section "Round ${round}" and keep the old rounds.
 Run, fresh, in ${ROOT}:
@@ -105,7 +113,7 @@ Record for each suite: the command, the pass, fail and skip counts, the time, an
   )
 
   phase('Verify')
-  verdict = await agent(
+  verdict = await step(
     `${COMMON}
 Task: verification round ${round}. You are independent: do not trust any earlier agent report. Follow ${SKILLS.verify} exactly.
 1. Read the spec ${ROOT}/${SPEC}. Make a checklist of every numbered behavior item.
@@ -122,7 +130,7 @@ Return ok=true only if every item has fresh passing evidence. Otherwise ok=false
   if (verdict.ok) break
   if (round < MAX_FIX_ROUNDS) {
     phase('Implement')
-    await agent(
+    await step(
       `The independent verifier found these failures in round ${round}:
 ${verdict.failures.map((f, i) => `${i + 1}. ${f}`).join('\n')}
 Evidence: ${verdict.evidence}
@@ -134,7 +142,7 @@ Fix each failure. Keep the spec and the report in step with the code. Run the ch
 
 phase('Close')
 const status = verdict && verdict.ok ? 'done' : 'blocked'
-const closing = await agent(
+const closing = await step(
   `${COMMON}
 Task: close the sprint with status "${status}".
 1. Make sure that the spec, ${REPORT}, and ${TEST_REPORT} follow the simple-english Plain rules (run its self-check). Fix the wording only, not the facts.

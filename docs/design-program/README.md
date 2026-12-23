@@ -79,4 +79,4 @@ Run the checks for each area that the sprint changed.
 
 ## How to start a sprint
 
-The user tells the orchestrator (the main agent) "next sprint". The orchestrator runs the saved workflow `meru-design-sprint` with `mode: "plan"`. After the user approves the spec, the orchestrator runs the same workflow with `mode: "run"`.
+The user tells the orchestrator (the main agent) "next sprint". The orchestrator runs the saved workflow `meru-design-sprint` with `mode: "plan"`. After the user approves the spec, the orchestrator runs the same workflow with `mode: "run"`. The orchestrator also gives a `model` argument, for example `anthropic/claude-opus-5-5`. Without it, the agents use the default model of the pi settings. That model can be an offline local model, and then each agent fails with a connection error.
