@@ -45,9 +45,11 @@ The user reads the spec. The user can ask for changes. When the user approves th
 3. Test. An agent follows the `running-e2e-tests` skill. It runs the end-to-end tests and the sprint tests, and it writes the test report.
 4. Verify. A new agent follows the `verification-before-completion` skill. It runs every check again and reads the full output. It compares each numbered behavior in the spec with the evidence and with the `git diff`. For each new regression test, it does a red-green check: the test must fail without the fix and pass with the fix. It writes the verification record at the end of the report.
 5. Fix loop. If verification fails, the implementation agent gets the list of failures and fixes them. Then steps 3 and 4 run again. This loop runs three times at most. After the third failure, the sprint status is `blocked`, and the report gives the evidence.
-6. Close. An agent makes sure that all sprint documents follow the `simple-english` rules. It updates `SPRINTS.md` and `BACKLOG.md`, applies the size rules, and makes one local commit for the sprint.
+6. Close. If the spec has a live check, the close agent sets the status to `verified` and does not set `done`. An agent makes sure that all sprint documents follow the `simple-english` rules. It updates `SPRINTS.md` and `BACKLOG.md`, applies the size rules, and makes one local commit for the sprint.
 
-A sprint is done only when the verification record shows a pass with fresh evidence. No agent says "done" without that evidence.
+7. Live check. The orchestrator builds Meru, uses the feature in the real window as the spec says, and saves the screenshots. If a step fails, the sprint goes back to step 2 with the failed step. When all steps pass, the orchestrator writes the result in the test report, sets the status to `done`, and makes a local commit.
+
+A sprint is done only when the verification record and the live check show a pass with fresh evidence. No agent says "done" without that evidence.
 
 ## Rules
 
@@ -57,6 +59,8 @@ A sprint is done only when the verification record shows a pass with fresh evide
 - Installed app: Do not replace `/Applications/Meru.app`. The user installs new builds.
 - Git: Make local commits only. Do not push to `origin`.
 - Language: Write all documents in Plain mode of the `simple-english` skill.
+- No mocks: Do not use mocks, fake providers, fake processes, stubs, or hand-written output of a real program in any test or check. Tests use the real programs and real data. If a check needs a model, it uses a real model.
+- Live check: Each sprint that changes something the user can see or use has a live check in its spec. The live check uses the built feature for real, in the real Meru window. The orchestrator (the main agent) does the live check with window control after the verify step, and saves a screenshot for each step. A sprint is done only after its live check passes.
 
 ## Size rules for the target folder
 

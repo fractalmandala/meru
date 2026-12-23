@@ -36,7 +36,7 @@ Before you start, read these files in full and follow them:
 - ${ROOT}/AGENTS.md (document rules, names, frontmatter, build rules)
 - ${ROOT}/docs/design-program/README.md (sprint process, rules, size rules, checks)
 - ${SKILLS.simpleEnglish} (all documents you write use its Plain mode)
-Hard rules: Rust builds only as \`nice -n 10 cargo <cmd> -j 2 -p <crate>\` for crates the sprint touches. Never replace /Applications/Meru.app. Never push to origin. Never run a workspace-wide cargo build. Stay inside the program scope in docs/design-program/README.md; put other problems in the parking lot of docs/design-program/BACKLOG.md.`
+Hard rules: Rust builds only as \`nice -n 10 cargo <cmd> -j 2 -p <crate>\` for crates the sprint touches. Never replace /Applications/Meru.app. Never push to origin. Never run a workspace-wide cargo build. Never use mocks, fake providers, fake processes, stubs, or hand-written output of a real program in tests or checks: use the real programs. Stay inside the program scope in docs/design-program/README.md; put other problems in the parking lot of docs/design-program/BACKLOG.md.`
 
 const VERDICT = {
   type: 'object',
@@ -141,19 +141,20 @@ Fix each failure. Keep the spec and the report in step with the code. Run the ch
 }
 
 phase('Close')
-const status = verdict && verdict.ok ? 'done' : 'blocked'
+// a sprint with a live check is only "verified" here: the orchestrator does the live check in the real window, then marks it done
+const status = verdict && verdict.ok ? (args.liveCheck ? 'verified' : 'done') : 'blocked'
 const closing = await step(
   `${COMMON}
 Task: close the sprint with status "${status}".
 1. Make sure that the spec, ${REPORT}, and ${TEST_REPORT} follow the simple-english Plain rules (run its self-check). Fix the wording only, not the facts.
-2. Set the frontmatter status of the report and the test report to "${status}" and "updated" to ${args.date}. Set the spec status to "${status === 'done' ? 'done' : 'approved'}".
-3. ${status === 'done'
+2. Set the frontmatter status of the report and the test report to "${status}" and "updated" to ${args.date}. Set the spec status to "${status === 'blocked' ? 'approved' : status}".
+3. ${status !== 'blocked'
     ? 'Add a "User guide" section to the report: where the feature is in Meru and how to use it, step by step.'
     : `Add a "Blocked" section to the report with the remaining failures: ${JSON.stringify(verdict ? verdict.failures : [])}.`}
 4. Delete target/debug/incremental and target/release/incremental, then run \`du -sh target\`. Apply the other size rules.
 5. In docs/design-program/SPRINTS.md, fill this sprint's row: status, links to the spec, report, and test report, and "Target at end".
-6. In docs/design-program/BACKLOG.md, ${status === 'done' ? `move ${args.backlog} to Done with sprint ${args.sprint}` : `mark ${args.backlog} as blocked`}, and add any follow-ups from the report to the list.
-7. Stage only the files of this sprint (code, tests, docs) and make one local commit with the subject "${status === 'done' ? 'feat' : 'chore'}: design sprint ${args.sprint} ${args.slug.replace(/-/g, ' ')}". Do not push. Then write the short hash of that commit into the Commit cell of the SPRINTS.md row and make a second local commit with only that change, subject "docs: record design sprint ${args.sprint} commit". Do not amend.
+6. In docs/design-program/BACKLOG.md, ${status === 'done' ? `move ${args.backlog} to Done with sprint ${args.sprint}` : status === 'verified' ? `mark ${args.backlog} as "verified, live check pending"` : `mark ${args.backlog} as blocked`}, and add any follow-ups from the report to the list.
+7. Stage only the files of this sprint (code, tests, docs) and make one local commit with the subject "${status === 'blocked' ? 'chore' : 'feat'}: design sprint ${args.sprint} ${args.slug.replace(/-/g, ' ')}". Do not push. Then write the short hash of that commit into the Commit cell of the SPRINTS.md row and make a second local commit with only that change, subject "docs: record design sprint ${args.sprint} commit". Do not amend.
 Return the commit hash, the target size at the end, and the user guide (or the blocked failures).`,
   { label: `close-${args.sprint}`, phase: 'Close' }
 )
