@@ -155,6 +155,8 @@ pub enum ToolFocus {
     ProblemsPanel,
     /// Agent chat message box.
     ChatComposer,
+    /// Agent chat query field of the model picker.
+    ChatModelQuery,
 }
 
 impl ToolFocus {
@@ -167,7 +169,7 @@ impl ToolFocus {
             | Self::FractalstylerNewFile
             | Self::FractalstylerBody => ToolKind::Fractalstyler,
             Self::ProblemsPanel => ToolKind::Problems,
-            Self::ChatComposer => ToolKind::Chat,
+            Self::ChatComposer | Self::ChatModelQuery => ToolKind::Chat,
         }
     }
 }
@@ -281,6 +283,12 @@ pub enum ToolHit {
     ChatAccess,
     /// Agent chat access mode picker row (index into `AccessMode::ALL`).
     ChatAccessRow(usize),
+    /// Agent chat model picker button.
+    ChatModel,
+    /// Agent chat model picker row (index into the rows for the query).
+    ChatModelRow(usize),
+    /// Agent chat query field of the model picker.
+    ChatModelQuery,
     /// Agent chat dialog button at index.
     ChatDialogButton(usize),
     /// Agent chat mention list row (index into the matches).
@@ -304,6 +312,7 @@ impl ToolHit {
                 | Self::FractalNewFileField
                 | Self::FractalBodyField
                 | Self::ChatComposer
+                | Self::ChatModelQuery
         )
     }
 
@@ -640,6 +649,7 @@ impl App {
         match tf {
             ToolFocus::OklchPanel | ToolFocus::ProblemsPanel => None,
             ToolFocus::ChatComposer => Some(&mut self.tools.chat.composer),
+            ToolFocus::ChatModelQuery => Some(&mut self.tools.chat.model_query),
             ToolFocus::OklchFormat(i) => self.tools.oklch.format_fields.get_mut(i),
             ToolFocus::OklchChannel(i) => self.tools.oklch.channel_fields.get_mut(i),
             ToolFocus::HungnotesTitle => Some(&mut self.tools.hungnotes.title),
@@ -664,6 +674,7 @@ impl App {
             ToolFocus::FractalstylerNewFile => {}
             ToolFocus::FractalstylerBody => self.tools.fractalstyler.mark_dirty(),
             ToolFocus::ChatComposer => self.chat_composer_changed(),
+            ToolFocus::ChatModelQuery => self.tools.chat.model_selected = 0,
         }
     }
 
@@ -815,6 +826,9 @@ impl App {
             | ToolHit::ChatRestart
             | ToolHit::ChatAccess
             | ToolHit::ChatAccessRow(_)
+            | ToolHit::ChatModel
+            | ToolHit::ChatModelRow(_)
+            | ToolHit::ChatModelQuery
             | ToolHit::ChatDialogButton(_)
             | ToolHit::ChatMentionRow(_)
             | ToolHit::ChatTranscript
@@ -902,6 +916,7 @@ impl App {
                 self.on_key_problems(key);
             }
             ToolFocus::ChatComposer => handled = self.on_key_chat(key, cmd),
+            ToolFocus::ChatModelQuery => handled = self.on_key_chat_model(key),
             ToolFocus::OklchFormat(_) | ToolFocus::OklchChannel(_) => match key {
                 Key::Named(NamedKey::Enter | NamedKey::Escape) => {
                     self.oklch_normalize_fields();
@@ -1080,6 +1095,7 @@ impl App {
             ToolHit::ChatStop => "Stop the agent (Escape)",
             ToolHit::ChatRestart => "Start pi again",
             ToolHit::ChatAccess => "Access mode",
+            ToolHit::ChatModel => "Model",
             _ => return None,
         };
         Some((rect, label.to_owned()))

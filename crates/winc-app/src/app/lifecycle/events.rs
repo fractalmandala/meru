@@ -818,7 +818,10 @@ impl App {
             UserEvent::FolderDropped(path, into, add, remember) => {
                 self.folder_drop_chosen(&path, into, add, remember);
             }
-            UserEvent::Indexed => self.picker_indexed(),
+            UserEvent::Indexed => {
+                self.picker_indexed();
+                self.chat_index_changed();
+            }
             UserEvent::QuitRequested => self.ask_quit(),
             UserEvent::SaveChoice(choice) => self.answer_save_prompt(choice),
             UserEvent::Overwrite(id, choice) => self.answer_overwrite(id, choice),

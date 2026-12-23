@@ -291,3 +291,129 @@ The `target` folder was 10 GB at the start and at the end of the round. This is 
 ### Summary of round 2
 
 All suites passed with no failures. The engine suite passed 13 of 13 steps in two runs. The Rust suites passed: 19 chat tests (1 ignored), R1 with all 7 steps, 14 tool tests, 9 problems tests, 35 Design tests, 619 library tests of `winc-app` (14 ignored), 10 `meru-design` tests, 2 `winc-i18n` tests, and 22 `pi_chat_core` tests. The extension tests passed 21, 22, and 17. Clippy passed for the three changed crates, and no format count increased.
+
+## Round 1 of revision 1
+
+Date: 2026-12-23. Commit: `6ed40d9`, with the changes of spec revision 1 not committed. Node: `v26.8.2`. Pi: `/opt/homebrew/bin/pi`, version `1.5.0`. The machine load was about 4.5 to 5.8 during the round. The size of the `target` folder was 5.8 GB at the start and at the end of the round.
+
+The rounds above are for the first run of the sprint. This round is the first test round after spec revision 1 (B8b and the new B32 to B34, B39, and B40).
+
+### Changed areas
+
+The command `git status --short` and the command `git diff --stat` show changes in these files:
+
+- `crates/winc-app`: `src/app/lifecycle/events.rs`, `src/app/snapshot/chat.rs`, `src/app/tools/chat.rs`, `src/app/tools/mod.rs`, and `src/view/tools/chat.rs`.
+- Documents: `docs/design-program/SPRINTS.md`, the spec, and the implementation report.
+
+`engine/`, `crates/meru-design`, `crates/pi_chat_core`, `crates/winc-i18n`, `src/app/design.rs`, and `src/view/design/` did not change. The task asks for the engine end-to-end suite, and the spec names the Design tests, the `meru-design` tests, and the `winc-i18n` tests. So these ran too.
+
+### Results
+
+All commands ran fresh in this round. Each Rust command ran with `~/.cargo/bin` added to the `PATH`. The test binaries were up to date in the build cache, so Cargo did not compile them again. Before the Clippy run, the test agent touched `crates/winc-app/src/lib.rs`, so that Clippy checked `winc-app` again.
+
+| Suite | Command | Pass | Fail | Skip | Time (wall) |
+| --- | --- | --- | --- | --- | --- |
+| Engine type check | `cd engine && npx tsc -p tsconfig.json --noEmit` | Pass (exit 0) | 0 | 0 | 1.2 s |
+| Engine build | `cd engine && npm run build` | Pass (exit 0) | 0 | 0 | 0.9 s |
+| Engine end-to-end | `cd engine && npm run test:e2e` | 13 | 0 | 0 | 16.1 s |
+| Chat tests in `winc-app` | `nice -n 10 cargo test -j 2 -p winc-app --lib chat` | 21 | 0 | 1 ignored (`chat_real_pi`), 613 filtered out | 0.5 s (tests 0.17 s) |
+| Real pi test R1 | `MERU_CHAT_TEST_MODEL=anthropic/claude-opus-5-5 nice -n 10 cargo test -j 2 -p winc-app --lib chat_real_pi -- --ignored --nocapture` | 1 | 0 | 0 ignored, 634 filtered out | 25.2 s (test 25.1 s) |
+| Tool tests in `winc-app` (B43) | `nice -n 10 cargo test -j 2 -p winc-app --lib tools` | 14 | 0 | 0 ignored, 621 filtered out | 0.6 s |
+| Problems tests in `winc-app` (B43) | `nice -n 10 cargo test -j 2 -p winc-app --lib problems` | 9 | 0 | 0 ignored, 626 filtered out | 0.3 s |
+| Design tests in `winc-app` (B44) | `nice -n 10 cargo test -j 2 -p winc-app --lib design` | 35 | 0 | 0 ignored, 600 filtered out | 0.3 s |
+| All library tests in `winc-app` | `nice -n 10 cargo test -j 2 -p winc-app --lib` | 621 | 0 | 14 ignored | 9.2 s |
+| `meru-design` (B44) | `nice -n 10 cargo test -j 2 -p meru-design` | 10 | 0 | 0 | 0.7 s |
+| `winc-i18n` | `nice -n 10 cargo test -j 2 -p winc-i18n` | 2 | 0 | 0 | 13.0 s |
+| `pi_chat_core` | `nice -n 10 cargo test -j 2 -p pi_chat_core` | 22 | 0 | 0 | 0.2 s |
+| Clippy for `winc-app` | `nice -n 10 cargo clippy -j 2 -p winc-app --all-targets -- -D warnings` | Pass (exit 0, no warnings) | 0 | 0 | 7.6 s |
+| Format check | `rustfmt --edition 2024 --check <file>` on each changed Rust file | Pass (total 21 at `HEAD` and 21 now) | 0 | 0 | not measured |
+
+### Failures
+
+No suite had a failure in this round. There is no failure text to record.
+
+### Engine end-to-end steps
+
+The engine tests use a real Playwright browser against the `fracta` and `yuj` projects. The run gave exit 0. This is the output:
+
+```
+PASS: Step 1 — Component Mode Boot & Global CSS Loaded (ButtonRoot.svelte)
+PASS: Step 2 — Auto-Selection, Non-Empty Layers, and Live DOM Runtime Snapshot on Open
+PASS: Step 3 — Clicking ButtonRoot in Select Mode Emits select + Draws Selection Box (<surface-overlay>)
+PASS: Step 4 — Live Prop Change Updates Real DOM & Re-Emits Live dom-state
+PASS: Step 5 — Interact Mode Passes Real Browser Clicks Through & Hides Selection Overlay
+PASS: Step 6 — Page Mode (/components/button) + Live draft.sync HMR Without Disk Write
+Summary: 6/6 steps passed
+PASS: Step 1 — Nested project.open on fracta workspace discovers fracta/ui + pages + components
+PASS: Step 2 — BF-003: activeFile inside node_modules still resolves fracta/ui
+PASS: Step 3 — Nested project.open on yuj workspace (Vite 8 in ui/) discovers yuj/ui
+PASS: Step 4 — Page Mode (/) on fracta boots bridge, renders non-empty layers/DOM, zero page errors
+PASS: Step 5 — Component Mode mounts App.svelte and switches in-place to Status.svelte with global styles
+PASS: Step 5b — B21: repeated project.open on apps/ follows activeFile from fracta/ui to yuj/ui
+PASS: Step 6 — Zero leaked child processes on daemon shutdown
+Summary: 7/7 steps passed
+```
+
+### Chat tests
+
+The command `cargo test -p winc-app --lib chat` ran 21 tests, and all passed. These are the 19 tests of the first run and the two new tests of revision 1:
+
+- `chat_mention_finds_project_files` (B32, B33, B34, B40).
+- `chat_model_picker` (B8b).
+
+The test `chat_real_pi` is marked `#[ignore]` and ran in its own command (R1).
+
+### Real pi test R1
+
+R1 ran the real `pi` binary in RPC mode with the real pi configuration of the user and the model `anthropic/claude-opus-5-5`. The command `pgrep -fl "pi --mode rpc"` found no process before the test and no process after it. This is the output of the test:
+
+```
+R1 step 1: ready
+R1 step 1b: 83 models, the model was Some("atomic/mradermacher/DeepSeek-V4-Pro-Qwen3_5-9B-UNCENSORED-heretic_Q2_K"), now anthropic/claude-opus-5-5
+R1 step 2: [
+    User(
+        "Use the bash tool to run `ls`, then reply with the single word FINISHED.",
+    ),
+    Agent,
+    Tool {
+        name: "bash",
+        summary: "ls",
+        status: Done,
+    },
+    Agent,
+    Text(
+        "FINISHED",
+    ),
+]
+R1 step 3: the answer names the word of notes.md
+R1 step 4: queued at most 1
+R1 step 5: denied and cancelled
+R1 step 6: no pi process stays
+R1 step 7: the stop bar shows the reason
+test app::snapshot::chat::chat_real_pi ... ok
+```
+
+Step 1b shows that pi started with the default model of the pi settings, and that the model picker code changed it to the test model.
+
+### Format counts
+
+The test agent made a temporary Git worktree at `/tmp/meru-fmt-head-rev1r1` at `HEAD` and removed it after. It counted the `Diff in` lines of `rustfmt --edition 2024 --check` for each changed Rust file there and in the working tree. The counts did not change:
+
+| File | `HEAD` | Now |
+| --- | --- | --- |
+| `crates/winc-app/src/app/lifecycle/events.rs` | 0 | 0 |
+| `crates/winc-app/src/app/snapshot/chat.rs` | 0 | 0 |
+| `crates/winc-app/src/app/tools/chat.rs` | 0 | 0 |
+| `crates/winc-app/src/app/tools/mod.rs` | 21 | 21 |
+| `crates/winc-app/src/view/tools/chat.rs` | 0 | 0 |
+| Total | 21 | 21 |
+
+### Not tested in this round
+
+- Live check L1. The orchestrator does L1 in the real Meru window after the verify step.
+- A "text" dialog (B24). No real extension asks a text question.
+- Two windows (B29). No test opens two windows.
+
+### Summary of round 1 of revision 1
+
+All suites passed with no failures. The engine suite passed 13 of 13 steps. The Rust suites passed: 21 chat tests (1 ignored), R1 with steps 1, 1b, and 2 to 7, 14 tool tests, 9 problems tests, 35 Design tests, 621 library tests of `winc-app` (14 ignored), 10 `meru-design` tests, 2 `winc-i18n` tests, and 22 `pi_chat_core` tests. Clippy passed for `winc-app`, and no format count increased.

@@ -33,6 +33,7 @@ The items are in order of priority. Each item must fit in one sprint. If an item
 | C-05 | Sessions list and settings page for the agent chat. `pi_chat_core` has the data for them. The model picker is in sprint 002, revision 1. | Follow-up from sprint 002. | M |
 | C-06 | Markdown in agent answers, and text selection and copy in the transcript. | Follow-up from sprint 002. Today, an answer shows its Markdown source as plain text, and the user cannot copy it. | M |
 | C-07 | Image and file attachments in the composer of the agent chat. | Follow-up from sprint 002. Today, a message is only text. | M |
+| C-08 | Mention list speed in large projects. The chat mention list uses its own extra paths in the shared Quick Open `FileIndex`, and it checks each folder at each change of the query. | Follow-up from sprint 002, revision 1. A chat query replaces the cached extra paths of the last Quick Open search, and a project with many folders can make the list slow. | S |
 | D-13 | Make step 4 of `nested-svelte.e2e.mjs` stable. The step waits 10 seconds for a non-empty `layers` message on `fracta`. | Found in sprint 002. The step failed one time in five runs, with a machine load of about 5. | S |
 
 Lane (`/Users/amrit/projectguppy/lane-main`) is under the Apache 2.0 license. When a sprint takes code from Lane, it keeps the Lane license notice and adds a line to `NOTICE`.

@@ -8,13 +8,15 @@
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use pi_chat_core::protocol::PiModel;
 use pi_chat_core::session::{ChatSession, DialogKind, Status, ToolStatus};
 use pi_chat_core::settings::AccessMode;
 use pi_chat_core::{ChatUpdate, PiChat};
+use winc_editor::FileIndex;
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
 use super::*;
-use crate::app::tools::chat::{ChatEvent, ChatRow, transcript_rows};
+use crate::app::tools::chat::{ChatEvent, ChatRow, model_rows, transcript_rows};
 use crate::app::tools::{ToolFocus, ToolHit, ToolKind, ToolsState};
 use crate::keymap::Action;
 
@@ -297,16 +299,16 @@ fn chat_mention_sources() {
         .map(|i| (i.name.clone(), i.kind.label()))
         .collect();
     let name = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
-    // The projects, then the front pane (short.rs), then the other pane (a.txt). The untitled
+    // The front pane (short.rs), then the other pane (a.txt), then the projects. The untitled
     // document is left out, and short.rs shows one time.
     let expected = vec![
-        (name(&dir), "Project"),
-        (name(&extra), "Project"),
         ("short.rs".to_owned(), "File"),
         ("a.txt".to_owned(), "File"),
+        (name(&dir), "Project"),
+        (name(&extra), "Project"),
     ];
     assert_eq!(rows, expected);
-    assert_eq!(mention.items[0].path, "./");
+    assert_eq!(mention.items[2].path, "./");
 
     // B40: a file opened while the list is open shows the next time the list opens.
     app.open_path(&dir.join("Cargo.toml"));
@@ -326,6 +328,192 @@ fn chat_mention_sources() {
     type_text(&mut app, "@");
     let mention = app.tools.chat.mention.clone().unwrap();
     assert!(mention.items.iter().any(|i| i.name == "Cargo.toml"));
+}
+
+/// Types `text` in an empty composer and gives the rows of the mention list as (path, kind).
+fn mention_rows(app: &mut App, text: &str) -> Vec<(String, &'static str)> {
+    app.tools.chat.mention = None;
+    app.tools.chat.composer.set_text("");
+    type_text(app, text);
+    let mention = app.tools.chat.mention.as_ref().expect("the list opens");
+    (mention.matches.iter())
+        .map(|&ix| &mention.items[ix])
+        .map(|item| (item.path.clone(), item.kind.label()))
+        .collect()
+}
+
+#[test]
+fn chat_mention_finds_project_files() {
+    let dir = sample_folder("chat-mention-project");
+    std::fs::write(dir.join("package.json"), "{}\n").unwrap();
+    std::fs::create_dir_all(dir.join("src/lib")).unwrap();
+    std::fs::write(dir.join("src/lib/Button.svelte"), "<button></button>\n").unwrap();
+    std::fs::write(dir.join(".gitignore"), "dist/\n").unwrap();
+    std::fs::create_dir_all(dir.join("dist")).unwrap();
+    std::fs::write(dir.join("dist/out.js"), "export {};\n").unwrap();
+    let mut app = app_with(&dir, false);
+    assert!(
+        app.editor.documents.iter().all(|d| d.path.is_none()),
+        "no file is open"
+    );
+    app.show_tool_tab(ToolKind::Chat);
+
+    // B32, B34: files that no tab has open, with the matching of Quick Open.
+    let rows = mention_rows(&mut app, "@packa");
+    assert_eq!(rows[0], ("package.json".to_owned(), "File"), "{rows:?}");
+    let rows = mention_rows(&mut app, "@btn");
+    assert!(
+        rows.contains(&("src/lib/Button.svelte".to_owned(), "File")),
+        "{rows:?}"
+    );
+    let rows = mention_rows(&mut app, "@lib");
+    assert!(
+        rows.contains(&("src/lib/".to_owned(), "Folder")),
+        "{rows:?}"
+    );
+    let rows = mention_rows(&mut app, "@PACKA");
+    assert_eq!(
+        rows[0].0, "package.json",
+        "upper and lower case are the same"
+    );
+    // `.gitignore` keeps `dist/` out of the index.
+    for query in ["@out", "@dist"] {
+        let rows = mention_rows(&mut app, query);
+        assert!(
+            !rows.iter().any(|(path, _)| path.starts_with("dist")),
+            "{rows:?}"
+        );
+    }
+    // A Folder row puts the folder with `/` into the message.
+    mention_rows(&mut app, "@lib");
+    let ix = (app.tools.chat.mention.as_ref().unwrap().items.iter())
+        .position(|i| i.path == "src/lib/")
+        .unwrap();
+    app.chat_insert_mention(ix);
+    assert_eq!(app.tools.chat.composer.text(), "@src/lib/ ");
+
+    // B34: with an empty query, the open files come first, then the projects.
+    app.open_path(&dir.join("src/lib/Button.svelte"));
+    app.show_tool_tab(ToolKind::Chat);
+    let rows = mention_rows(&mut app, "@");
+    assert_eq!(
+        rows,
+        [
+            ("src/lib/Button.svelte".to_owned(), "File"),
+            ("./".to_owned(), "Project"),
+        ]
+    );
+    // An open file ranks above the other files that match.
+    let rows = mention_rows(&mut app, "@s");
+    assert_eq!(rows[0].0, "src/lib/Button.svelte", "{rows:?}");
+
+    // B40: while the index builds, the open files, the projects, and "Indexing files…" show.
+    // The real index builds in the background; the rows update when it is ready.
+    let root = app.editor.root().unwrap().to_path_buf();
+    let extra = app.extra_folders();
+    app.overlays.picker.index = FileIndex::spawn_with(&root, &extra, || {});
+    let rows = mention_rows(&mut app, "@packa");
+    let mention = app.tools.chat.mention.clone().unwrap();
+    assert!(mention.indexing);
+    assert!(rows.is_empty(), "{rows:?}");
+    paint(&mut app);
+    shoot_if_asked(&mut app, "chat-mention-indexing");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !app.overlays.picker.index.is_ready() {
+        assert!(Instant::now() < deadline, "the index did not build");
+        std::thread::sleep(Duration::from_millis(10));
+        app.picker_indexed();
+        app.chat_index_changed();
+    }
+    let mention = app.tools.chat.mention.clone().unwrap();
+    assert!(!mention.indexing);
+    assert_eq!(mention.query, "packa", "the query stays");
+    assert_eq!(mention.items[mention.matches[0]].path, "package.json");
+    paint(&mut app);
+    shoot_if_asked(&mut app, "chat-mention-project-files");
+}
+
+#[test]
+fn chat_model_picker() {
+    let model = |provider: &str, id: &str| PiModel {
+        id: id.to_owned(),
+        name: None,
+        provider: provider.to_owned(),
+        context_window: None,
+        reasoning: false,
+    };
+    let models = [
+        model("anthropic", "claude-a"),
+        model("anthropic", "claude-b"),
+        model("openai", "gpt-c"),
+    ];
+    let favorites = ["openai/gpt-c".to_owned()];
+    let rows = model_rows(&models, &favorites, Some(&models[1]), "");
+    let labels: Vec<(&str, bool, bool)> = rows
+        .iter()
+        .map(|r| (r.label.as_str(), r.favorite, r.active))
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            ("openai / gpt-c", true, false),
+            ("anthropic / claude-a", false, false),
+            ("anthropic / claude-b", false, true),
+        ]
+    );
+    let rows = model_rows(&models, &favorites, None, "ANTH b");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].label, "anthropic / claude-b");
+
+    // Selecting a model saves `provider` and `model` and keeps the other fields.
+    let dir = sample_folder("chat-model");
+    let config = config_folder("chat-model-config");
+    let settings = config.join("pi-chat.json");
+    std::fs::write(&settings, "{\n  \"access_mode\": \"supervised\"\n}\n").unwrap();
+    let mut app = app_with(&dir, false);
+    app.tools.chat.settings_path = Some(settings.clone());
+    app.tools.chat.state_dir = Some(config.join("state"));
+    app.show_tool_tab(ToolKind::Chat);
+    assert_eq!(app.tools.chat.model_label(), "Model");
+
+    // The button opens the picker and gives the focus to its query field.
+    paint(&mut app);
+    assert!(app.hits.tools.iter().any(|(_, h)| *h == ToolHit::ChatModel));
+    app.press_tool_hit(ToolHit::ChatModel, 0.0, 0.0, 1);
+    assert!(app.tools.chat.model_open);
+    assert_eq!(app.focus, Focus::Tool(ToolFocus::ChatModelQuery));
+    paint(&mut app);
+    assert!(
+        app.hits
+            .tools
+            .iter()
+            .any(|(_, h)| *h == ToolHit::ChatModelQuery)
+    );
+    type_text(&mut app, "gpt");
+    assert_eq!(app.tools.chat.model_query.text(), "gpt");
+    shoot_if_asked(&mut app, "chat-model-picker");
+    // Escape closes the picker and gives the focus back to the composer.
+    app.on_key_tool_key(
+        ToolFocus::ChatModelQuery,
+        &Key::Named(NamedKey::Escape),
+        "",
+        false,
+    );
+    assert!(!app.tools.chat.model_open);
+    assert_eq!(app.focus, Focus::Tool(ToolFocus::ChatComposer));
+
+    app.chat_set_model(models[2].clone());
+    let saved = std::fs::read_to_string(&settings).unwrap();
+    let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(saved["provider"], "openai");
+    assert_eq!(saved["model"], "gpt-c");
+    assert_eq!(saved["access_mode"], "supervised");
+    assert_eq!(app.tools.chat.model_label(), "gpt-c");
+
+    // The next start of pi reads the saved model.
+    let loaded = crate::app::tools::chat::load_chat_settings(Some(&settings));
+    assert_eq!(loaded.provider.as_deref(), Some("openai"));
+    assert_eq!(loaded.model.as_deref(), Some("gpt-c"));
 }
 
 #[test]
@@ -569,20 +757,18 @@ fn chat_real_pi() {
     std::fs::write(dir.join("src/a.ts"), "export const word = \"TIDEFERN\";\n").unwrap();
     let config = config_folder("chat-real-pi-config");
     let settings = config.join("pi-chat.json");
+    // Pi starts with its own default model. Step 1b selects the test model.
     std::fs::write(
         &settings,
         serde_json::to_string_pretty(&serde_json::json!({
-            "provider": provider,
-            "model": model_id,
             "auto_session_titles": false,
         }))
         .unwrap(),
     )
     .unwrap();
 
+    // No file is open in a tab: the mention list finds the files through the file index.
     let mut app = app_with(&dir, false);
-    app.open_path(&dir.join("notes.md"));
-    app.open_path(&dir.join("src/a.ts"));
     app.tools.chat.settings_path = Some(settings.clone());
     app.tools.chat.state_dir = Some(config.join("state"));
     app.tools.chat.env = Some(pi_chat_core::launch::login_shell_env());
@@ -626,6 +812,45 @@ fn chat_real_pi() {
     assert_eq!(live.app.tools.chat.status_label(), "Ready");
     eprintln!("R1 step 1: ready");
 
+    // Step 1b: the model picker lists the models of pi and selects the test model.
+    live.wait("pi reports its models", 30, |s| !s.models().is_empty());
+    let before = live.read(|s| s.model().map(|m| format!("{}/{}", m.provider, m.id)));
+    live.app.press_tool_hit(ToolHit::ChatModel, 0.0, 0.0, 1);
+    assert!(live.app.tools.chat.model_open);
+    live.wait("pi reports its models again", 30, |s| {
+        !s.models().is_empty()
+    });
+    let rows = live.app.tools.chat.model_rows();
+    let ix = rows
+        .iter()
+        .position(|r| r.model.provider == provider && r.model.id == model_id)
+        .unwrap_or_else(|| panic!("pi lists {model}: {} models", rows.len()));
+    paint(&mut live.app);
+    assert!(
+        live.app
+            .hits
+            .tools
+            .iter()
+            .any(|(_, h)| matches!(h, ToolHit::ChatModelRow(_)))
+    );
+    live.app
+        .press_tool_hit(ToolHit::ChatModelRow(ix), 0.0, 0.0, 1);
+    assert!(!live.app.tools.chat.model_open);
+    live.wait("pi uses the test model", 30, |s| {
+        s.model()
+            .is_some_and(|m| m.provider == provider && m.id == model_id)
+    });
+    assert_eq!(live.app.tools.chat.model_label(), model_id);
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
+    assert_eq!(saved["provider"], provider);
+    assert_eq!(saved["model"], model_id);
+    assert_eq!(saved["auto_session_titles"], false);
+    eprintln!(
+        "R1 step 1b: {} models, the model was {before:?}, now {model}",
+        rows.len()
+    );
+
     // Step 2: a bash tool row goes from running to done, and the answer streams in.
     live.send("Use the bash tool to run `ls`, then reply with the single word FINISHED.");
     live.wait("the first turn starts", 60, |s| !s.entries().is_empty());
@@ -661,7 +886,8 @@ fn chat_real_pi() {
     }
     eprintln!("R1 step 2: {rows:#?}");
 
-    // Step 3: a mention of notes.md; pi reads the file.
+    // Step 3: a mention of notes.md, which no tab has open; pi reads the file.
+    assert!(live.app.editor.documents.iter().all(|d| d.path.is_none()));
     type_text(&mut live.app, "@not");
     let mention = live.app.tools.chat.mention.clone().expect("the list opens");
     assert_eq!(mention.items[mention.matches[0]].path, "notes.md");
@@ -714,6 +940,11 @@ fn chat_real_pi() {
     assert_eq!(live.app.tools.chat.status_label(), "Ready");
     live.app.press_tool_hit(ToolHit::ChatNew, 0.0, 0.0, 1);
     live.wait("the new session is empty", 30, |s| s.entries().is_empty());
+    // B8b: the new session keeps the selected model.
+    live.wait("the new session keeps the test model", 30, |s| {
+        s.model()
+            .is_some_and(|m| m.provider == provider && m.id == model_id)
+    });
     live.send("Run `sleep 8` with the bash tool, then reply with the single word DONE.");
     live.wait("the second sleep runs", 120, |s| {
         transcript_rows(s).iter().any(|r| {

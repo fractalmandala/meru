@@ -16,11 +16,13 @@ use crate::app::tools::{ToolFocus, ToolHit};
 use crate::app::{App, Focus, Hover};
 use crate::icons;
 use crate::theme::Palette;
-use crate::view::{ellipsize, ui_text, ui_text_small};
+use crate::view::{draw_bar_field, ellipsize, ui_text, ui_text_small};
 
 const PAD: f32 = 12.0;
 const MENTION_ROW_H: f32 = 26.0;
 const ACCESS_ROW_H: f32 = 44.0;
+const MODEL_ROW_H: f32 = 24.0;
+const MODEL_VISIBLE: usize = 10;
 const FOOTER_H: f32 = 28.0;
 
 /// One wrapped line of the transcript.
@@ -118,8 +120,23 @@ pub(super) fn draw_chat(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
         access_open,
         ToolHit::ChatAccess,
     );
+    let model_label = format!("{} ▾", app.tools.chat.model_label());
+    let model_room = (footer.right() - access_rect.right() - PAD - 6.0).max(40.0);
+    let model_shown = ellipsize(frame, &model_label, app.fonts.ui_small, model_room - 16.0);
+    let model_w = (frame.measure(small_font, &model_shown).ceil() + 16.0).min(model_room);
+    let model_rect = Rect::new(access_rect.right() + 6.0, footer.y + 3.0, model_w, 22.0);
+    let model_open = app.tools.chat.model_open;
+    draw_action_button(
+        app,
+        frame,
+        model_rect,
+        footer,
+        &model_shown,
+        model_open,
+        ToolHit::ChatModel,
+    );
     let hint = "Enter to send · Shift+Enter for a new line";
-    let room = footer.right() - access_rect.right() - PAD - 8.0;
+    let room = footer.right() - model_rect.right() - PAD - 8.0;
     if room > 60.0 {
         let shown = ellipsize(frame, hint, app.fonts.ui_small, room);
         let w = frame.measure(small_font, &shown);
@@ -191,6 +208,9 @@ pub(super) fn draw_chat(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     }
     if access_open {
         draw_access_picker(app, frame, body, access_rect);
+    }
+    if model_open {
+        draw_model_picker(app, frame, body, model_rect);
     }
     let overlay: Vec<_> = app.hits.tools.drain(base..).collect();
     app.hits.tools.splice(0..0, overlay);
@@ -489,7 +509,8 @@ fn draw_mentions(app: &mut App, frame: &mut Frame<'_>, body: Rect, composer: Rec
     let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
     let shown = mention.matches.len().clamp(1, MENTION_VISIBLE);
-    let h = shown as f32 * MENTION_ROW_H + 8.0;
+    let extra = usize::from(mention.indexing && !mention.matches.is_empty());
+    let h = (shown + extra) as f32 * MENTION_ROW_H + 8.0;
     let top = (composer.y - 4.0 - h).max(body.y);
     let list = Rect::new(
         body.x + 8.0,
@@ -500,18 +521,20 @@ fn draw_mentions(app: &mut App, frame: &mut Frame<'_>, body: Rect, composer: Rec
     app.tools.chat.mention_rect = Some(list);
     draw_popup(frame, p, list, body);
     let inner = list.inset(4.0, 4.0);
+    let note = if mention.indexing {
+        "Indexing files…"
+    } else {
+        "No file or folder matches."
+    };
     if mention.matches.is_empty() {
         let row = Rect::new(inner.x + 6.0, inner.y, inner.w - 12.0, MENTION_ROW_H);
-        ui_text_small(
-            frame,
-            app,
-            row.x,
-            row,
-            "No open file or project matches.",
-            p.text_dim,
-            inner,
-        );
+        ui_text_small(frame, app, row.x, row, note, p.text_dim, inner);
         return;
+    }
+    if mention.indexing {
+        let y = inner.y + shown as f32 * MENTION_ROW_H;
+        let row = Rect::new(inner.x + 6.0, y, inner.w - 12.0, MENTION_ROW_H);
+        ui_text_small(frame, app, row.x, row, note, p.text_dim, inner);
     }
     let small = Font::ui(app.fonts.ui_small);
     for (slot, index) in (mention.first..mention.matches.len())
@@ -553,7 +576,89 @@ fn draw_mentions(app: &mut App, frame: &mut Frame<'_>, body: Rect, composer: Rec
     }
     let content_h = mention.matches.len() as f32 * MENTION_ROW_H;
     let scroll = mention.first as f32 * MENTION_ROW_H;
-    draw_panel_scrollbar(frame, p, inner, scroll, content_h);
+    let rows_area = Rect::new(inner.x, inner.y, inner.w, shown as f32 * MENTION_ROW_H);
+    draw_panel_scrollbar(frame, p, rows_area, scroll, content_h);
+}
+
+fn draw_model_picker(app: &mut App, frame: &mut Frame<'_>, body: Rect, button: Rect) {
+    let palette = std::sync::Arc::clone(&app.palette);
+    let p = &*palette;
+    let rows = app.tools.chat.model_rows();
+    let selected = app.tools.chat.model_selected;
+    // Keep the selected row in view.
+    let first = selected.saturating_sub(MODEL_VISIBLE - 1);
+    let shown = rows.len().clamp(1, MODEL_VISIBLE);
+    let query_h = 30.0;
+    let w = (body.w - 16.0).clamp(160.0, 380.0);
+    let h = query_h + shown as f32 * MODEL_ROW_H + 10.0;
+    let x = button.x.min(body.right() - 8.0 - w).max(body.x + 8.0);
+    let rect = Rect::new(x, (button.y - 4.0 - h).max(body.y), w, h);
+    draw_popup(frame, p, rect, body);
+    let inner = rect.inset(4.0, 4.0);
+
+    let frect = Rect::new(inner.x + 2.0, inner.y + 2.0, inner.w - 4.0, query_h - 6.0);
+    let focused = app.focus == Focus::Tool(ToolFocus::ChatModelQuery);
+    draw_input_frame(frame, p, frect, inner, focused, false);
+    let mut field = std::mem::take(&mut app.tools.chat.model_query);
+    let caret = frame.within(frect.intersect(inner), |frame| {
+        draw_bar_field(
+            app,
+            frame,
+            frect.inset(6.0, 2.0),
+            &mut field,
+            "Filter models",
+            focused,
+        )
+    });
+    app.tools.chat.model_query = field;
+    if let Some(c) = caret {
+        app.ime.cursor = Some(c);
+    }
+    app.hits.tools.push((frect, ToolHit::ChatModelQuery));
+
+    let list = Rect::new(
+        inner.x,
+        inner.y + query_h,
+        inner.w,
+        shown as f32 * MODEL_ROW_H,
+    );
+    if rows.is_empty() {
+        let text = if app.tools.chat.chat.is_some() {
+            "No model matches."
+        } else {
+            "Pi does not run yet."
+        };
+        let row = Rect::new(list.x + 6.0, list.y, list.w - 12.0, MODEL_ROW_H);
+        ui_text_small(frame, app, row.x, row, text, p.text_dim, list);
+        return;
+    }
+    for (slot, ix) in (first..rows.len()).take(MODEL_VISIBLE).enumerate() {
+        let item = &rows[ix];
+        let row = Rect::new(
+            list.x,
+            list.y + slot as f32 * MODEL_ROW_H,
+            list.w,
+            MODEL_ROW_H,
+        );
+        let hit = ToolHit::ChatModelRow(ix);
+        let hovered = app.pointer.hover == Hover::Tool(hit);
+        draw_row_highlight(frame, p, row, list, ix == selected, hovered);
+        let label = ellipsize(frame, &item.label, app.fonts.ui, row.w - 40.0).into_owned();
+        let color = if item.favorite { p.accent } else { p.text };
+        ui_text(frame, app, row.x + 8.0, row, &label, color, list);
+        if item.active {
+            icons::check(
+                frame,
+                (row.right() - 14.0, row.y + MODEL_ROW_H * 0.5),
+                10.0,
+                p.accent,
+                list,
+            );
+        }
+        app.hits.tools.push((row, hit));
+    }
+    let content_h = rows.len() as f32 * MODEL_ROW_H;
+    draw_panel_scrollbar(frame, p, list, first as f32 * MODEL_ROW_H, content_h);
 }
 
 fn access_icon(

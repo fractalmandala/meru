@@ -140,7 +140,7 @@ These gaps remain:
 
 ## User guide
 
-The Agent tab is a chat panel in the side panel of Meru. It runs the pi coding agent in the open folder of the window. Before you start, make sure that these two conditions are true:
+The Agent tab is a chat panel in the side panel of Meru. It runs the pi coding agent in the open folder of the window. This guide covers the first run and revision 1 of the sprint. Before you start, make sure that these two conditions are true:
 
 - The `pi` program is installed, and a login shell can find it.
 - Pi has a model and a key in its own configuration (`~/.pi/agent`).
@@ -154,7 +154,7 @@ The Agent tab is a chat panel in the side panel of Meru. It runs the pi coding a
    - Click the "Agent" tab in the panel tab strip, if the tab is already in a dock.
 3. Wait until the header changes from "Starting pi…" to "Ready". You can type while pi starts, but Enter does not send yet.
 
-The tab opens in the right dock. You can move it to the bottom dock, pin it, or close it, as the other tools. If you close the tab, pi continues to run, and the chat stays. If you change the open folder, Meru stops pi, clears the chat, and starts a new pi in the new folder. If you close the window, Meru stops pi.
+The tab opens in the right dock. You can move it to the bottom dock, pin it, or close it, in the same way as the other tools. A pinned Agent tab opens again after a restart of Meru. The chat stays when you change between Code mode and Design mode. If you close the tab, pi continues to run, and the chat stays. If you change the open folder, Meru stops pi, clears the chat, and starts a new pi in the new folder. If you close the window, Meru stops pi.
 
 ### Send a message
 
@@ -169,15 +169,15 @@ If pi stops, the header shows "Stopped", and a bar shows the reason. Click Resta
 
 ### Mention a file or a project
 
-1. In the message box, type `@` at the start of the text, or after a space or a new line. A list opens above the message box. The list shows the projects first, then the open files.
-2. Type part of a name or a path, for example `btn` for `Button.svelte`. The list shows only the rows that match.
+1. In the message box, type `@` at the start of the text, or after a space or a new line. A list opens above the message box. The list shows the open files first, then the projects.
+2. Type part of a name or a path, for example `btn` for `Button.svelte` or `packa` for `package.json`. The list searches all the files of the project, as Quick Open does, and also the folders. The file does not have to be open. The list shows only the rows that match. While Meru builds the file index, the list shows the open files and the projects, and the row "Indexing files…".
 3. Press Up or Down to select a row.
-4. Press Enter or Tab, or click the row. Meru puts the reference into the message, for example `@src/lib/Button.svelte`, and one space after it.
+4. Press Enter or Tab, or click the row. Meru puts the reference into the message, for example `@src/lib/Button.svelte`, and one space after it. A folder reference ends with `/`, for example `@src/lib/`. A file outside the open folder gets its absolute path.
 5. Complete the message and press Enter to send it.
 
-To close the list and keep the text, press Escape or type a space. If no row matches, the list shows "No open file or project matches." Then the first Enter closes the list, and the next Enter sends the message.
+To close the list and keep the text, press Escape or type a space. If no row matches, the list shows "No file or folder matches." Then the first Enter closes the list, and the next Enter sends the message.
 
-A reference is only text. The agent reads the file from disk. Save the file first if it has changes that you want the agent to see.
+A reference is only text. The agent reads the file from disk. If the file has changes that you want the agent to see, save it first.
 
 ### Answer a question from the agent
 
@@ -192,6 +192,14 @@ Some tools ask before they run. A bar shows above the message box with the quest
    - "Full access": the agent runs commands and changes files without a question. This is the default.
 
 The new mode applies from the next tool call. Pi does not restart. Meru saves the mode in the `access_mode` field of `pi-chat.json` in the Meru configuration folder. To use a different file, set the environment variable `MERU_PI_CHAT_SETTINGS` to its path.
+
+### Change the model
+
+1. Click the model button in the footer, to the right of the access mode button. The button shows the model of the session, for example "claude-opus-5-5 ▾".
+2. Type in the field at the top of the list to filter the models, for example `anthropic opus`. The favorite models of `pi-chat.json` come first. A check mark shows the active model.
+3. Click a row, or select it with Up or Down and press Enter. Press Escape to close the list.
+
+Pi uses the new model at once, without a restart. Meru saves `provider` and `model` in `pi-chat.json`, and the next start of pi uses that model. New keeps the model. If the model cannot answer, the transcript shows the error. Then select another model.
 
 ## Fix (round 1)
 
@@ -513,3 +521,231 @@ None.
 ## Close
 
 Date: 2026-12-23. The close agent deleted `target/debug/incremental` and `target/release/incremental`. After that, `du -sh target` gave 9.9G. This is less than 10 GB, so the agent did not run `cargo clean`. The sprint status is `verified`, because the live check L1 did not run yet. The orchestrator does L1 and then sets the status to `done`.
+
+## Revision 1
+
+Date: 2026-12-23. The live check L1 of the first run failed, and the user changed the spec (spec revision 1). Work started at commit `cdc1304`. The `target` folder was 985M at the start.
+
+The revision changes these behavior items:
+
+- B8b (new): a model picker in the footer of the chat panel.
+- B32, B33, B34, B39, B40: the mention list searches all the files of the project with the file index of Quick Open. It also lists folders.
+
+### Plan
+
+1. Mentions: open the list from the file index of Quick Open (`overlays.picker.index`). Add the Folder rows. Show "Indexing files…" while the index builds, and update the rows when it is ready.
+2. Model picker: a button in the footer, a list of the models of pi with a query field, `set_model` on a click, and `provider` and `model` saved in `pi-chat.json`.
+3. Tests: `chat_mention_finds_project_files` and `chat_model_picker`. Update `chat_mention_sources`, `chat_mention_keys`, and R1 (step 1b and step 3).
+4. Run the checks for `winc-app`, `meru-design`, `pi_chat_core`, and `winc-i18n`.
+
+### Log (revision 1)
+
+The implementation agent of this run found the code changes of an earlier run of this step in the worktree. The housekeeping record named only `SPRINTS.md`, but `git status` also showed five changed files in `crates/winc-app`. The agent read those changes, compared them with the spec, and kept them. Then it did the work below.
+
+1. Mentions. `App::chat_refresh_mention` makes the rows for each query from the file index of Quick Open (`overlays.picker.index`). It calls `prepare_index` first, so the index builds if it is not there. For a query that is not empty, the pure function `index_mentions` gives the rows in this order:
+   - The matching open files (`FileIndex::search_among`).
+   - The open files outside the workspace.
+   - The other files and the folders (`FileIndex::search_with_opened`).
+   - The projects.
+
+   The pure function `index_folders` gives the folders that hold at least one file of the index. Meru passes these folders to `search_with_opened` as extra paths, so that the Quick Open score also ranks the folders. `UserEvent::Indexed` now also calls `App::chat_index_changed`, which makes the rows again and keeps the query (B40).
+2. Model picker. A button in the footer opens a list with a query field at the top (`ToolFocus::ChatModelQuery`). The pure function `model_rows` gives the rows. `App::chat_set_model` saves `provider` and `model` with `save_model`, which keeps the other fields, and calls `PiChat::set_model`.
+3. The agent ran `rustfmt --edition 2024` on `app/snapshot/chat.rs` and `app/tools/chat.rs`. These two files are new in this sprint, and the earlier run left 6 and 4 `Diff in` lines in them.
+4. The real pi test R1 failed at step 4: "timed out: the new session keeps the test model". The earlier code sent `set_model` right after `new_session`. The agent ran `pi --mode rpc` by hand with these two commands and saw the cause. Pi answers `set_model` before `new_session` is complete. Then the new session goes back to the default model of pi. So `chat_new` now keeps the model of the old session in `ChatState::pending_model`. When pi reports the new session (`ChatUpdate::SessionChanged` with a new session ID), `chat_session_changed` sends `set_model`. After this fix, R1 passed all steps.
+5. Spec change for B34. The spec said that `search_with_opened` ranks open files above other files with the same score. The Quick Open search does not do this: for the same score, the shorter path comes first. So the chat list puts the matching open files in a group of their own, before the other files. L1 step 5 needs this: the query `App` must give the open `ui/src/App.svelte` as the first row. The agent changed B34 to say this.
+6. Other spec changes: the row for `chat_mention_sources` now gives the order of B34 (open files, then projects). Technical items 2 and 5 now name the model picker state, `index_folders`, `index_mentions`, `chat_index_changed`, and `ToolFocus::ChatModelQuery`. The follow-up list no longer has the model picker.
+7. The test `external_definition_uses_only_its_source_until_the_project_is_started` in `app/snapshot/lsp.rs` failed one time in a full `--lib` run, at a time-out of a test language server. It passed three times alone and in the next full run. The chat code does not touch it.
+
+## After Implementation (revision 1)
+
+### Files changed
+
+| File | Change |
+| --- | --- |
+| `crates/winc-app/src/app/tools/chat.rs` | Mention rows from the file index, Folder rows, the model picker state and logic, `save_model`, the model after New. |
+| `crates/winc-app/src/app/tools/mod.rs` | `ToolFocus::ChatModelQuery`, `ToolHit::ChatModel`, `ChatModelRow`, `ChatModelQuery`, and their match arms. |
+| `crates/winc-app/src/view/tools/chat.rs` | The model button and the model picker. The "Indexing files…" row and the text "No file or folder matches." |
+| `crates/winc-app/src/app/lifecycle/events.rs` | `UserEvent::Indexed` also calls `chat_index_changed`. |
+| `crates/winc-app/src/app/snapshot/chat.rs` | New tests `chat_mention_finds_project_files` and `chat_model_picker`. Changes to `chat_mention_sources` and R1 (step 1b, step 3 with no open tab, and the model after New). |
+| `docs/specs/sprint-002-agent-chat-mentions/spec.md` | B34 and the test and technical text, as the log says. |
+| `docs/reports/sprint-002-agent-chat-mentions.md` | This section, the log, and the user guide. |
+| `docs/design-program/SPRINTS.md` | Status and target size (from housekeeping). |
+
+### Changes and the behavior items that they address
+
+| Change | Items | Expected outcome |
+| --- | --- | --- |
+| `index_mentions` and `chat_refresh_mention` with the Quick Open index | B32, B34 | `@packa` finds `package.json` with no open tab. Ignored files (`.gitignore`) are not in the list. |
+| `index_folders` and `MentionKind::Folder` | B32, B33, B37 | `@lib` gives the Folder row `src/lib/`, and the reference ends with `/`. |
+| Open files first, then projects, for an empty query | B34 | The open files show at the top when the list opens. |
+| The matching open files as a first group | B34 | An open file is the first row when it matches the query. |
+| "Indexing files…" and `chat_index_changed` | B40 | While the index builds, the open files and the projects show. The rows update when the index is ready, and the query stays. |
+| "No file or folder matches." | B39 | The new text shows when no row matches. |
+| Model button, picker, query field, keys | B8b | The user selects a model from the list of pi, filters it, and sees a check mark on the active model. |
+| `chat_set_model` and `save_model` | B8b | Pi uses the model at once, and `pi-chat.json` keeps it for the next start, with the other fields. |
+| `pending_model` and `chat_session_changed` | B8b, B16 | New keeps the selected model. |
+
+### Checks
+
+Each Rust command ran with `~/.cargo/bin` in the `PATH`.
+
+| Command | Result |
+| --- | --- |
+| `nice -n 10 cargo test -j 2 -p winc-app --lib chat` | 21 passed, 1 ignored (`chat_real_pi`). |
+| `MERU_CHAT_TEST_MODEL=anthropic/claude-opus-5-5 nice -n 10 cargo test -j 2 -p winc-app --lib chat_real_pi -- --ignored --nocapture` | 1 passed in 24.4 s, steps 1, 1b, and 2 to 7. Before the fix of log item 4, it failed at step 4. `pgrep -fl "pi --mode rpc"` found no process after the test. |
+| `nice -n 10 cargo test -j 2 -p winc-app --lib tools` | 14 passed. |
+| `nice -n 10 cargo test -j 2 -p winc-app --lib problems` | 9 passed. |
+| `nice -n 10 cargo test -j 2 -p winc-app --lib design` | 35 passed. |
+| `nice -n 10 cargo test -j 2 -p winc-app --lib` | 621 passed, 14 ignored. One earlier run had the LSP time-out of log item 7. |
+| `nice -n 10 cargo test -j 2 -p meru-design` | 10 passed. |
+| `nice -n 10 cargo test -j 2 -p pi_chat_core` | 22 passed. |
+| `nice -n 10 cargo clippy -j 2 -p winc-app --all-targets -- -D warnings` | Pass, no warnings. |
+| `rustfmt --edition 2024 --check` | `app/tools/mod.rs` 21 `Diff in` lines, the same as at `HEAD` (worktree at `6ed40d9`). The other four changed Rust files have 0. |
+
+`crates/winc-i18n` and `crates/pi_chat_core` did not change in this revision.
+
+### Evaluation
+
+The revision delivers B8b and the new B32 to B34, B39, and B40. Each item has a test with real files and the real `FileIndex`, and R1 proves B8b with the real pi and a real model. B34 changed in one point, as log item 5 says. The live check L1 did not run in this step. The orchestrator does it after the verify step. Two risks stay. The chat list and Quick Open share one `FileIndex`, so a chat query replaces the extra paths that the last Quick Open search kept. Each Quick Open search sets them again, so the effect is only on the cache. A very large project has many folders, and Meru checks each folder at each change of the query.
+
+## Verification record (round 1)
+
+Date: 2026-12-23. This record is for round 1 after spec revision 1. Base commit: `cdc1304`. `HEAD` is `6ed40d9`, which adds only backlog documents. The changes of revision 1 are not committed. A new verify agent ran every check again in this round. It did not use the results of the earlier agents.
+
+### Result
+
+Round 1 of revision 1 passes. Each behavior item has fresh evidence, and each new test failed without its fix and passed with it.
+
+### Scope
+
+The verify agent read `git status --short` and `git diff`. The code changes are in five files of `crates/winc-app`: `app/tools/chat.rs`, `app/tools/mod.rs`, `app/snapshot/chat.rs`, `view/tools/chat.rs`, and one arm in `app/lifecycle/events.rs`. The other changes are the spec, `SPRINTS.md`, and the two sprint reports. All code changes are agent chat code, so they are in the program scope. `engine/`, `crates/meru-design`, `crates/pi_chat_core`, `src/app/design.rs`, and `src/view/design/` did not change.
+
+The code changes match the items of revision 1:
+
+- B8b: `model_rows`, `save_model`, `chat_set_model`, `chat_toggle_model_picker`, `on_key_chat_model`, `pending_model` with `chat_session_changed`, the model button, and `draw_model_picker`.
+- B32 to B34: `index_folders`, `index_mentions`, `MentionKind::Folder`, and `chat_refresh_mention` with `overlays.picker.index`.
+- B39: the text "No file or folder matches." (`view/tools/chat.rs` line 527).
+- B40: the row "Indexing files…" (`view/tools/chat.rs` line 525) and `chat_index_changed`, called from `UserEvent::Indexed` (`app/lifecycle/events.rs` line 823).
+
+The implementation agent changed the text of B34 in the spec. The report gives the reason in log item 5 of revision 1. The Quick Open search does not rank open files first, so the chat list puts them in a group of their own. The program process allows this change with a reason in the report.
+
+### Commands
+
+Each Rust command ran with `~/.cargo/bin` in the `PATH`.
+
+| Command | Result |
+| --- | --- |
+| `nice -n 10 cargo test -j 2 -p winc-app --lib chat` | Exit 0. 21 passed, 1 ignored (`chat_real_pi`). |
+| `MERU_CHAT_TEST_MODEL=anthropic/claude-opus-5-5 nice -n 10 cargo test -j 2 -p winc-app --lib chat_real_pi -- --ignored --nocapture` | Exit 0. 1 passed in 25.6 s. The output shows steps 1, 1b, and 2 to 7. After the test, `pgrep -fl "pi --mode rpc"` found no process. |
+| `nice -n 10 cargo test -j 2 -p winc-app --lib design` | Exit 0. 35 passed. |
+| `nice -n 10 cargo test -j 2 -p winc-app --lib tools` | Exit 0. 14 passed. |
+| `nice -n 10 cargo test -j 2 -p winc-app --lib problems` | Exit 0. 9 passed. |
+| `nice -n 10 cargo test -j 2 -p meru-design` | Exit 0. 10 passed. |
+| `nice -n 10 cargo test -j 2 -p winc-i18n` | Exit 0. 2 passed. |
+| `nice -n 10 cargo clippy -j 2 -p winc-app --all-targets -- -D warnings` | Exit 0. No warnings. Before this run, the agent touched `crates/winc-app/src/lib.rs`, so that Clippy read `winc-app` again. |
+
+The output of R1 step 1b was: "83 models, the model was Some("atomic/mradermacher/DeepSeek-V4-Pro-Qwen3_5-9B-UNCENSORED-heretic_Q2_K"), now anthropic/claude-opus-5-5". So pi started with its own default model, and the model picker changed it.
+
+### Format counts
+
+The agent made the worktree `/tmp/meru-fmt-base` at `cdc1304` with `git worktree add`. It ran `rustfmt --edition 2024 --check` on the same paths there and in the working tree, and counted the lines that start with `Diff in`. Then it removed the worktree with `git worktree remove`.
+
+| File | `cdc1304` | Now |
+| --- | --- | --- |
+| `crates/winc-app/src/app/lifecycle/events.rs` | 0 | 0 |
+| `crates/winc-app/src/app/snapshot/chat.rs` | 0 | 0 |
+| `crates/winc-app/src/app/tools/chat.rs` | 0 | 0 |
+| `crates/winc-app/src/app/tools/mod.rs` | 21 | 21 |
+| `crates/winc-app/src/view/tools/chat.rs` | 0 | 0 |
+| Total | 21 | 21 |
+
+Revision 1 adds no new `.rs` file.
+
+### Red-green checks
+
+For each new or changed test, the agent changed only the code of the fix and kept the test. It ran the test, put back the code from a copy, and ran the test again. The command for each run was `nice -n 10 cargo test -j 2 -p winc-app --lib <test>`.
+
+| Test | Change to the code | Without the fix | With the fix |
+| --- | --- | --- | --- |
+| `chat_mention_finds_project_files` | `chat_refresh_mention` does not use the file index (`if true \|\| indexing ...`). | Fail (exit 101): `@packa` gave no rows, "index out of bounds" at `snapshot/chat.rs` line 363. | Pass |
+| `chat_model_picker` | Remove the favorites-first sort in `model_rows`. | Fail (exit 101): `openai / gpt-c` was not first. | Pass |
+| `chat_model_picker` | `chat_set_model` does not call `save_model`. | Fail (exit 101): `provider` was `Null`, not `"openai"`. | Pass |
+| `chat_mention_sources` | `mention_items` puts the projects before the open files (the old order). | Fail (exit 101): the projects came first. | Pass |
+
+After the restore, `nice -n 10 cargo test -j 2 -p winc-app --lib chat` gave exit 0 with 21 passed. The output of `git diff -- crates` was the same as in the scope step (`diff` gave no difference).
+
+One event in this step needs a record. When the agent made its copy of `app/tools/chat.rs` for the first test, the file already had the change `if true || indexing`. The agent did not make that change, and the change was not there at the scope step. Another process changed the file in that time. The first green run then failed. The agent removed the change, made sure that `git diff -- crates` was the same as at the scope step, waited 60 seconds, and made sure again. Then it ran the red-green test for `chat_mention_finds_project_files` again from a clean copy: fail without the fix, pass with it. The R1 run and all other commands in this record ran after this repair.
+
+R1 is a real pi test that costs model tokens. The agent ran it one time with the fix (pass). It did not run it without the fix.
+
+### Checklist
+
+| Item | Evidence | Result |
+| --- | --- | --- |
+| B1 | `chat_tool_toggles_from_action_status_and_tab` passed. | Pass |
+| B2 | `chat_tool_focus_move_and_pin` passed. | Pass |
+| B3 | `chat_tool_focus_move_and_pin` passed: Design mode keeps the tab and its state. | Pass |
+| B4 | `chat_does_not_start_without_proxy` passed. R1 step 1 passed. | Pass |
+| B5 | `chat_stops_on_folder_change` and `chat_mention_references` passed. | Pass |
+| B6 | `ensure_chat` reads the environment with `spawn_blocking` (`app/tools/chat.rs` line 727). R1 step 1 passed. | Pass |
+| B7 | `chat_composer_keys` passed: Enter does not send without a ready pi. R1 step 1 passed: "Starting pi…", then "Ready". | Pass |
+| B8 | `chat_settings_path_uses_env_override` passed. | Pass |
+| B8a | `chat_access_mode_picker` passed. R1 step 5 passed. | Pass |
+| B8b | `chat_model_picker` passed: favorites first, a check mark on the active model, the query filter, Escape, and a save that keeps the other fields. It has two reds. R1 step 1b passed: 83 real models, `set_model` without a restart, and `provider` and `model` in the settings file. R1 step 4 passed: New keeps the model. The model button shows in every state of a local folder (`view/tools/chat.rs` lines 123 to 137), and errors show in the transcript as B17 says. | Pass |
+| B9, B10 | `chat_place_for_roots` and `chat_empty_states` passed. | Pass |
+| B11 | R1 step 7 passed: the stop reason and Restart. | Pass |
+| B12 | R1 steps 2 and 3 passed. | Pass |
+| B13 | `chat_composer_keys` passed. | Pass |
+| B14, B15, B16 | R1 step 4 passed: a queued message, Escape stops `sleep 30`, and New gives an empty transcript. | Pass |
+| B17, B18 | R1 step 2 passed: user row, agent row, `bash` tool row with status `Done`, and the text "FINISHED". | Pass |
+| B19 | `chat_scroll_follows_bottom` passed. | Pass |
+| B20 | `chat_empty_states` passed. | Pass |
+| B21, B22 | `chat_dialog_answers` passed. | Pass |
+| B23 | R1 step 5 passed: a real guard question, answered with Deny. | Pass |
+| B24 | `chat_send` answers a text dialog (`app/tools/chat.rs` line 803). The bar shows "Type the answer and press Enter." (`view/tools/chat.rs` line 452). | Pass |
+| B25 | R1 step 5 passed: Escape cancelled a real guard question. | Pass |
+| B26 | `chat_close_keeps_state` passed. | Pass |
+| B27 | `chat_stops_on_folder_change` passed. | Pass |
+| B28 | `chat_window_close_stops_pi` passed. R1 step 6 passed, and `pgrep` found no pi process after R1. | Pass |
+| B29 | Each `App` has its own `ChatState`. The spec accepts this. | Pass |
+| B30 | `chat_composer_keys` passed. | Pass |
+| B31 | `chat_mention_start` passed. | Pass |
+| B32 | `chat_mention_finds_project_files` passed: `package.json` with no open tab, `src/lib/` as a Folder row, and no `dist/` file. It has a red. `chat_mention_sources` passed: open files from two panes, one row for `short.rs`, and the projects. R1 step 3 passed: `@not` found `notes.md` with no open tab. | Pass |
+| B33 | `chat_mention_finds_project_files` and `chat_mention_sources` passed: names and kinds "File", "Folder", and "Project". The path shows in dim text (`view/tools/chat.rs` line 564). | Pass |
+| B34 | `chat_mention_finds_project_files` passed: `@packa` and `@PACKA` give `package.json` first, an empty query gives the open file and then the project, and `@s` gives the open file first. `chat_mention_sources` passed with its red. The limits are `MENTION_LIMIT = 50` and `MENTION_VISIBLE = 8` (`app/tools/chat.rs` lines 29 and 31). | Pass |
+| B35 | `chat_mention_filter_and_selection` and `chat_mention_keys` passed. | Pass |
+| B36 | `chat_mention_insert` and `chat_mention_keys` passed. `chat_mention_finds_project_files` passed: a Folder row gives `@src/lib/ `. | Pass |
+| B37 | `chat_mention_references` passed. | Pass |
+| B38 | `chat_mention_keys` and `chat_mention_start` passed. | Pass |
+| B39 | `chat_mention_keys` passed: with no match, Enter closes the list and keeps the text. R1 step 3 passed: the second Enter sent. The text is "No file or folder matches." (`view/tools/chat.rs` line 527). | Pass |
+| B40 | `chat_mention_finds_project_files` passed: with a new real index that builds in the background, the list shows `indexing`, and the agent drew the "Indexing files…" frame. When the index was ready, the query `packa` stayed and `package.json` was the first row. It has a red. | Pass |
+| B41 | `chat_mention_insert` passed. R1 step 3 passed: the sent text has `@notes.md` and not the word of the file, and pi named that word. | Pass |
+| B42 | `chat_empty_states` passed: the list is above the composer and inside the panel. | Pass |
+| B43 | `--lib tools` (14) and `--lib problems` (9) passed. | Pass |
+| B44 | `--lib design` (35) and `meru-design` (10) passed. | Pass |
+| B45 | `chat_does_not_start_without_proxy` passed. | Pass |
+
+### Documents
+
+`docs/reports/sprint-002-agent-chat-mentions.md` and `docs/test-reports/sprint-002-agent-chat-mentions.md` exist. Both have the frontmatter of `AGENTS.md`. The agent searched the text outside code blocks and code spans for em-dashes, bold text, semicolons, contractions, "has been", ", making", and the words "should", "may", "might", "could", and "would". The em-dashes that it found are in code blocks with the output of the engine tests. The other hits are sentences that name these words as search terms.
+
+### Failures
+
+None.
+
+### Notes
+
+- The live check L1 did not run in this round. The orchestrator does it after the verify step.
+- The `target` folder was 7.1 GB at the end of this round. This is less than 8 GB, so no size rule applies.
+
+## Close (revision 1)
+
+Date: 2026-12-23. The `target` folder was 7.1G before the close. The spec has a live check, so the close agent deleted only `target/debug/incremental`. The orchestrator needs the debug build for L1, and it deletes `target/debug` after L1. After the delete, `du -sh target` gave 4.3G. This is less than 8 GB, so no other size rule applies.
+
+The sprint status is `verified`, because the live check L1 of revision 1 did not run yet. The orchestrator does L1 and then sets the status to `done`.
+
+The follow-ups C-05, C-06, and C-07 are in `BACKLOG.md`. The close agent added C-08 for the first two of these risks from the evaluation of revision 1:
+
+- The chat list and Quick Open share one `FileIndex`. A chat query replaces the extra paths that the last Quick Open search kept. Each Quick Open search sets them again, so the effect is only on the cache.
+- In a very large project, Meru checks each folder at each change of the query.
+- No test opens a "text" dialog (B24) or two windows (B29).

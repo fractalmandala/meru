@@ -1,6 +1,7 @@
 //! Agent chat: runs the pi coding agent (`pi --mode rpc`) in the open folder through
-//! `pi_chat_core`, with `@` mentions of the open files and projects.
+//! `pi_chat_core`, with `@` mentions of the files, folders, and projects of the workspace.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -9,11 +10,13 @@ use pi_chat_core::attachments::fuzzy_filter;
 use pi_chat_core::chat::Notify;
 use pi_chat_core::client::UiResponse;
 use pi_chat_core::modes;
+use pi_chat_core::protocol::PiModel;
 use pi_chat_core::session::{
     Block, ChatSession, DialogKind, Entry, NoticeKind, SendBehavior, Status, ToolStatus, UiDialog,
 };
-use pi_chat_core::settings::AccessMode;
+use pi_chat_core::settings::{AccessMode, model_key};
 use pi_chat_core::{ChatUpdate, PiChat, PiChatSettings, StartOptions};
+use winc_editor::FileIndex;
 use winit::keyboard::{Key, NamedKey};
 
 use super::{ToolFocus, ToolHit, ToolKind};
@@ -83,17 +86,37 @@ pub fn load_chat_settings(path: Option<&Path>) -> PiChatSettings {
 
 /// Writes `mode` to the `access_mode` field of the configuration at `path` and keeps the
 /// other fields as they are.
+pub fn save_access_mode(path: &Path, mode: AccessMode) -> std::io::Result<()> {
+    let mode = serde_json::to_value(mode).map_err(std::io::Error::other)?;
+    save_settings_fields(path, &[("access_mode", mode)])
+}
+
+/// Writes `provider` and `model` of `model` to the configuration at `path` and keeps the other
+/// fields as they are.
+pub fn save_model(path: &Path, model: &PiModel) -> std::io::Result<()> {
+    save_settings_fields(
+        path,
+        &[
+            ("provider", serde_json::json!(model.provider)),
+            ("model", serde_json::json!(model.id)),
+        ],
+    )
+}
+
+/// Writes `fields` to the configuration at `path` and keeps the other fields as they are.
 #[allow(
     clippy::disallowed_methods,
     reason = "pi-chat.json is a local file of this machine"
 )]
-pub fn save_access_mode(path: &Path, mode: AccessMode) -> std::io::Result<()> {
+fn save_settings_fields(path: &Path, fields: &[(&str, serde_json::Value)]) -> std::io::Result<()> {
     let mut value: serde_json::Value = std::fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .filter(serde_json::Value::is_object)
         .unwrap_or_else(|| serde_json::json!({}));
-    value["access_mode"] = serde_json::to_value(mode).map_err(std::io::Error::other)?;
+    for (key, field) in fields {
+        value[*key] = field.clone();
+    }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -101,12 +124,53 @@ pub fn save_access_mode(path: &Path, mode: AccessMode) -> std::io::Result<()> {
     std::fs::write(path, body)
 }
 
+/// One row of the model picker.
+#[derive(Debug, Clone)]
+pub struct ModelRow {
+    /// "provider / model".
+    pub label: String,
+    /// The model that a click selects.
+    pub model: PiModel,
+    /// The model is a favorite of `pi-chat.json`.
+    pub favorite: bool,
+    /// The model of the session (the check mark).
+    pub active: bool,
+}
+
+/// The rows of the model picker: the favorites first, then the other models, in the order of
+/// `models`. Each word of `query` must be in the label (upper and lower case are the same).
+pub fn model_rows(
+    models: &[PiModel],
+    favorites: &[String],
+    active: Option<&PiModel>,
+    query: &str,
+) -> Vec<ModelRow> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let mut rows: Vec<ModelRow> = models
+        .iter()
+        .map(|model| ModelRow {
+            label: format!("{} / {}", model.provider, model.id),
+            model: model.clone(),
+            favorite: favorites.contains(&model_key(&model.provider, &model.id)),
+            active: active.is_some_and(|a| a.provider == model.provider && a.id == model.id),
+        })
+        .filter(|row| {
+            let label = row.label.to_lowercase();
+            words.iter().all(|word| label.contains(word.as_str()))
+        })
+        .collect();
+    rows.sort_by_key(|row| !row.favorite);
+    rows
+}
+
 /// Kind of a mention row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MentionKind {
-    /// A folder of the workspace.
+    /// A folder of the workspace: the open folder or an attached folder.
     Project,
-    /// An open file.
+    /// A folder that holds at least one file of the file index.
+    Folder,
+    /// A file of the file index, or an open file.
     File,
 }
 
@@ -115,6 +179,7 @@ impl MentionKind {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Project => "Project",
+            Self::Folder => "Folder",
             Self::File => "File",
         }
     }
@@ -140,7 +205,7 @@ pub struct MentionState {
     pub at: usize,
     /// The query that `matches` belongs to.
     pub query: String,
-    /// All rows, made when the list opened.
+    /// The rows for the query.
     pub items: Vec<MentionItem>,
     /// Indexes into `items` that match the query, best first.
     pub matches: Vec<usize>,
@@ -148,6 +213,10 @@ pub struct MentionState {
     pub selected: usize,
     /// First visible index into `matches`.
     pub first: usize,
+    /// The file index is not ready: the rows are the open files and the projects only.
+    pub indexing: bool,
+    /// The folders of the file index, made once for each table of the index.
+    pub folders: Option<Vec<PathBuf>>,
 }
 
 impl MentionState {
@@ -169,12 +238,11 @@ impl MentionState {
         }
     }
 
-    fn set_query(&mut self, query: &str) {
-        if query == self.query && !self.matches.is_empty() {
-            return;
-        }
+    /// Shows `items` for `query`, all of them, and selects the first row.
+    fn set_rows(&mut self, query: &str, items: Vec<MentionItem>) {
         self.query = query.to_owned();
-        self.matches = filter_mentions(&self.items, query);
+        self.matches = (0..items.len()).collect();
+        self.items = items;
         self.selected = 0;
         self.first = 0;
     }
@@ -196,7 +264,7 @@ pub fn mention_start(text: &str, caret: usize) -> Option<usize> {
     }
 }
 
-fn reference_path(folder: &Path, path: &Path, project: bool) -> String {
+fn reference_path(folder: &Path, path: &Path, dir: bool) -> String {
     match path.strip_prefix(folder) {
         Ok(relative) if relative.as_os_str().is_empty() => "./".to_owned(),
         Ok(relative) => {
@@ -205,7 +273,7 @@ fn reference_path(folder: &Path, path: &Path, project: bool) -> String {
                 .map(|c| c.as_os_str().to_string_lossy().into_owned())
                 .collect();
             let mut text = parts.join("/");
-            if project {
+            if dir {
                 text.push('/');
             }
             text
@@ -214,8 +282,9 @@ fn reference_path(folder: &Path, path: &Path, project: bool) -> String {
     }
 }
 
-fn mention_item(folder: &Path, path: &Path, kind: MentionKind) -> MentionItem {
-    let path_text = reference_path(folder, path, kind == MentionKind::Project);
+/// The row for `path` of kind `kind`, with its reference relative to the chat folder `folder`.
+pub fn mention_item(folder: &Path, path: &Path, kind: MentionKind) -> MentionItem {
+    let path_text = reference_path(folder, path, kind != MentionKind::File);
     let reference = if path_text.chars().any(char::is_whitespace) {
         format!("@\"{path_text}\"")
     } else {
@@ -232,24 +301,121 @@ fn mention_item(folder: &Path, path: &Path, kind: MentionKind) -> MentionItem {
     }
 }
 
-/// The rows of the mention list: the projects first, then the open files.
+/// The rows of the mention list for an empty query: the open files first, then the projects.
 pub fn mention_items(folder: &Path, projects: &[PathBuf], files: &[PathBuf]) -> Vec<MentionItem> {
-    let projects = projects
-        .iter()
-        .map(|path| mention_item(folder, path, MentionKind::Project));
     let files = files
         .iter()
         .map(|path| mention_item(folder, path, MentionKind::File));
-    projects.chain(files).collect()
+    let projects = projects
+        .iter()
+        .map(|path| mention_item(folder, path, MentionKind::Project));
+    files.chain(projects).collect()
 }
 
-/// Indexes of the rows that match `query`, best first, at most [`MENTION_LIMIT`].
+/// Indexes of the rows that match `query`, best first, at most [`MENTION_LIMIT`]. The chat
+/// folder itself (`./`) matches by its name.
 pub fn filter_mentions(items: &[MentionItem], query: &str) -> Vec<usize> {
-    let paths: Vec<String> = items.iter().map(|item| item.path.clone()).collect();
+    let paths: Vec<String> = items
+        .iter()
+        .map(|item| match item.path.as_str() {
+            "./" => item.name.clone(),
+            path => path.to_owned(),
+        })
+        .collect();
     fuzzy_filter(&paths, query, MENTION_LIMIT)
         .into_iter()
         .filter_map(|found| paths.iter().position(|path| std::ptr::eq(path, found)))
         .collect()
+}
+
+/// The folders that hold at least one file of `index`, except the folders in `projects`.
+pub fn index_folders(index: &FileIndex, projects: &[PathBuf]) -> Vec<PathBuf> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut folders = Vec::new();
+    let mut last = String::new();
+    for i in 0..index.len() {
+        let Some(file) = index.file(i) else {
+            continue;
+        };
+        let dirs = &file.path[..file.path.len() - file.name.len()];
+        if dirs == last {
+            continue;
+        }
+        last = dirs.to_owned();
+        let Some(absolute) = index.absolute(i) else {
+            continue;
+        };
+        for (end, _) in dirs.match_indices('/') {
+            if !seen.insert(dirs[..end].to_owned()) {
+                continue;
+            }
+            // Each `/` from `end` on is one level between the file and this folder.
+            let up = dirs[end..].matches('/').count();
+            if let Some(path) = absolute.ancestors().nth(up)
+                && !projects.iter().any(|project| project == path)
+            {
+                folders.push(path.to_path_buf());
+            }
+        }
+    }
+    folders
+}
+
+/// The rows of the mention list for a query that is not empty, with the matching of Quick
+/// Open: the open files that match, then the other files and the folders, then the projects.
+pub fn index_mentions(
+    index: &mut FileIndex,
+    folder: &Path,
+    query: &str,
+    projects: &[PathBuf],
+    files: &[PathBuf],
+    folders: &[PathBuf],
+) -> Vec<MentionItem> {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    let opened = index.search_among(query, files.iter().map(PathBuf::as_path));
+    paths.extend(opened.into_iter().filter_map(|i| index.absolute(i)));
+    // Open files outside the workspace are not in the index.
+    let outside: Vec<PathBuf> = (files.iter())
+        .filter(|path| index.indexed(path).is_none())
+        .cloned()
+        .collect();
+    let outside_items = mention_items(folder, &[], &outside);
+    for ix in filter_mentions(&outside_items, query) {
+        paths.push(outside[ix].clone());
+    }
+    let open_count = paths.len();
+    let candidates: Vec<&Path> = files.iter().chain(folders).map(PathBuf::as_path).collect();
+    let all = index.search_with_opened(query, candidates.into_iter());
+    for path in all.into_iter().filter_map(|i| index.absolute(i)) {
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    let project_items: Vec<MentionItem> = projects
+        .iter()
+        .map(|path| mention_item(folder, path, MentionKind::Project))
+        .collect();
+    let project_matches = filter_mentions(&project_items, query);
+    paths.truncate(MENTION_LIMIT.saturating_sub(project_matches.len()));
+    let folder_set: HashSet<&Path> = folders.iter().map(PathBuf::as_path).collect();
+    let mut items: Vec<MentionItem> = paths
+        .iter()
+        .enumerate()
+        .map(|(ix, path)| {
+            let kind = if ix >= open_count && folder_set.contains(path.as_path()) {
+                MentionKind::Folder
+            } else {
+                MentionKind::File
+            };
+            mention_item(folder, path, kind)
+        })
+        .collect();
+    items.extend(
+        project_matches
+            .into_iter()
+            .map(|ix| project_items[ix].clone()),
+    );
+    items
 }
 
 /// Replaces the `@` at `at` and the query up to the caret with `reference` and one space.
@@ -372,6 +538,19 @@ pub struct ChatState {
     pub access_mode: AccessMode,
     /// The access mode was read from the configuration file.
     pub access_loaded: bool,
+    /// The model picker is open.
+    pub model_open: bool,
+    /// The query field of the model picker.
+    pub model_query: TextField,
+    /// Selected row of the model picker.
+    pub model_selected: usize,
+    /// The favorite models of the configuration file, as "provider/model".
+    pub favorites: Vec<String>,
+    /// The model of the configuration file, for the button before pi reports its model.
+    pub settings_model: Option<String>,
+    /// The model to select again after New, with the ID of the old session. Pi resets the model
+    /// when its new session is ready, so Meru selects the model after that.
+    pub pending_model: Option<(Option<String>, PiModel)>,
     /// Another configuration file than [`chat_settings_path`] (tests).
     pub settings_path: Option<PathBuf>,
     /// Another state folder than `<config dir>/pi-chat` (tests).
@@ -400,6 +579,12 @@ impl Default for ChatState {
             access_open: false,
             access_mode: AccessMode::default(),
             access_loaded: false,
+            model_open: false,
+            model_query: TextField::default(),
+            model_selected: 0,
+            favorites: Vec::new(),
+            settings_model: None,
+            pending_model: None,
             settings_path: None,
             state_dir: None,
             composer_rect: Rect::default(),
@@ -425,6 +610,8 @@ impl ChatState {
         }
         self.folder = None;
         self.mention = None;
+        self.model_open = false;
+        self.pending_model = None;
         self.scroll = 0.0;
         self.max_scroll = 0.0;
         self.at_bottom = true;
@@ -445,6 +632,36 @@ impl ChatState {
     pub fn scroll_by(&mut self, dy: f32) {
         self.scroll = (self.scroll + dy).clamp(0.0, self.max_scroll);
         self.at_bottom = self.scroll >= self.max_scroll - 0.5;
+    }
+
+    /// The label of the model button: the model of the session, else the model of the
+    /// configuration file.
+    pub fn model_label(&self) -> String {
+        let model = (self.chat.as_ref()).and_then(|chat| chat.read(|s| s.model().cloned()));
+        match model {
+            Some(model) => model.id,
+            None => self
+                .settings_model
+                .clone()
+                .unwrap_or_else(|| "Model".to_owned()),
+        }
+    }
+
+    /// The rows of the model picker for its query.
+    pub fn model_rows(&self) -> Vec<ModelRow> {
+        let Some(chat) = &self.chat else {
+            return Vec::new();
+        };
+        let query = self.model_query.text();
+        chat.read(|s| model_rows(s.models(), &self.favorites, s.model(), query))
+    }
+
+    /// Reads the access mode, the favorite models, and the model from `settings`.
+    fn take_settings(&mut self, settings: &PiChatSettings) {
+        self.access_mode = settings.access_mode;
+        self.favorites = settings.favorite_models.clone();
+        self.settings_model = settings.model.clone();
+        self.access_loaded = true;
     }
 
     /// The status label of the header.
@@ -479,8 +696,7 @@ impl App {
     pub(in crate::app) fn chat_load_access_mode(&mut self) {
         if !self.tools.chat.access_loaded {
             let settings = load_chat_settings(self.chat_settings_file().as_deref());
-            self.tools.chat.access_mode = settings.access_mode;
-            self.tools.chat.access_loaded = true;
+            self.tools.chat.take_settings(&settings);
         }
     }
 
@@ -524,8 +740,7 @@ impl App {
     /// Starts pi in `folder` with the configuration of this window. `notify` gets each change.
     pub(crate) fn chat_start(&mut self, folder: PathBuf, notify: Notify) {
         let settings = load_chat_settings(self.chat_settings_file().as_deref());
-        self.tools.chat.access_mode = settings.access_mode;
-        self.tools.chat.access_loaded = true;
+        self.tools.chat.take_settings(&settings);
         let options = StartOptions {
             settings,
             cwd: folder.clone(),
@@ -553,9 +768,29 @@ impl App {
                 composer.set_caret(text.len(), false);
                 self.tools.chat.mention = None;
             }
-            ChatEvent::Update(ChatUpdate::Changed | ChatUpdate::SessionChanged) => {}
+            ChatEvent::Update(ChatUpdate::SessionChanged) => self.chat_session_changed(),
+            ChatEvent::Update(ChatUpdate::Changed) => {}
         }
         self.request_redraw();
+    }
+
+    /// The session of pi changed: after New, selects the model of the old session again.
+    fn chat_session_changed(&mut self) {
+        let Some(chat) = self.tools.chat.chat.clone() else {
+            return;
+        };
+        let Some((old_id, model)) = &self.tools.chat.pending_model else {
+            return;
+        };
+        let (id, current) = chat.read(|s| (s.session_id().map(str::to_owned), s.model().cloned()));
+        // Without session IDs (no saved sessions), the first change after New is the new session.
+        if id == *old_id && id.is_some() {
+            return;
+        }
+        if current.is_none_or(|m| m.provider != model.provider || m.id != model.id) {
+            chat.set_model(model.clone());
+        }
+        self.tools.chat.pending_model = None;
     }
 
     /// Enter in the composer: answers a text dialog, or sends the message.
@@ -593,6 +828,11 @@ impl App {
         if let Some(chat) = &self.tools.chat.chat
             && chat.read(|s| *s.status() == Status::Idle)
         {
+            // A new pi session starts with the default model of pi, so select the model of the
+            // old session again when the new session is ready (`chat_session_changed`).
+            let (id, model) =
+                chat.read(|s| (s.session_id().map(str::to_owned), s.model().cloned()));
+            self.tools.chat.pending_model = model.map(|model| (id, model));
             chat.new_session();
             self.tools.chat.scroll = 0.0;
             self.tools.chat.at_bottom = true;
@@ -649,6 +889,66 @@ impl App {
         self.request_redraw();
     }
 
+    /// Opens or closes the model picker. Opening asks pi for its models again.
+    pub(in crate::app) fn chat_toggle_model_picker(&mut self) {
+        let chat = &mut self.tools.chat;
+        chat.model_open = !chat.model_open;
+        chat.access_open = false;
+        chat.mention = None;
+        if chat.model_open {
+            chat.model_query.set_text("");
+            chat.model_selected = 0;
+            if let Some(pi) = &chat.chat {
+                pi.refresh_models();
+            }
+            self.set_focus(Focus::Tool(ToolFocus::ChatModelQuery));
+        } else {
+            self.set_focus(Focus::Tool(ToolFocus::ChatComposer));
+        }
+        self.request_redraw();
+    }
+
+    /// Selects `model`: tells pi at once and saves it for the next start of pi.
+    pub(in crate::app) fn chat_set_model(&mut self, model: PiModel) {
+        self.tools.chat.model_open = false;
+        if let Some(path) = self.chat_settings_file()
+            && let Err(error) = save_model(&path, &model)
+        {
+            self.flash(format!("Agent: could not save {}: {error}", path.display()));
+        }
+        self.tools.chat.settings_model = Some(model.id.clone());
+        if let Some(chat) = &self.tools.chat.chat {
+            chat.set_model(model);
+        }
+        self.set_focus(Focus::Tool(ToolFocus::ChatComposer));
+        self.request_redraw();
+    }
+
+    /// Keys in the query field of the model picker. Returns `true` when handled.
+    pub(in crate::app) fn on_key_chat_model(&mut self, key: &Key) -> bool {
+        match key {
+            Key::Named(NamedKey::Escape) => self.chat_toggle_model_picker(),
+            Key::Named(NamedKey::Enter) => {
+                let selected = self.tools.chat.model_selected;
+                if let Some(row) = self.tools.chat.model_rows().into_iter().nth(selected) {
+                    self.chat_set_model(row.model);
+                }
+            }
+            Key::Named(NamedKey::ArrowUp | NamedKey::ArrowDown) => {
+                let n = self.tools.chat.model_rows().len();
+                if n > 0 {
+                    let down = matches!(key, Key::Named(NamedKey::ArrowDown));
+                    let s = self.tools.chat.model_selected.min(n - 1);
+                    self.tools.chat.model_selected =
+                        if down { (s + 1) % n } else { (s + n - 1) % n };
+                }
+                self.request_redraw();
+            }
+            _ => return false,
+        }
+        true
+    }
+
     /// The projects and the open files for the mention list.
     pub(in crate::app) fn chat_mention_sources(&self) -> (Vec<PathBuf>, Vec<PathBuf>) {
         let mut projects: Vec<PathBuf> = self
@@ -684,26 +984,58 @@ impl App {
 
     /// Opens the mention list for the `@` at `at`.
     fn chat_open_mention(&mut self, at: usize) {
-        let Some(folder) = self
-            .tools
-            .chat
-            .folder
-            .clone()
-            .or_else(|| self.editor.root().map(Path::to_path_buf))
-        else {
+        if self.chat_mention_folder().is_none() {
+            return;
+        }
+        self.tools.chat.mention = Some(MentionState {
+            at,
+            ..MentionState::default()
+        });
+        self.chat_refresh_mention();
+    }
+
+    fn chat_mention_folder(&self) -> Option<PathBuf> {
+        (self.tools.chat.folder.clone()).or_else(|| self.editor.root().map(Path::to_path_buf))
+    }
+
+    /// Makes the rows of the open mention list for its query again, from the file index of
+    /// Quick Open. While the index builds, the rows are the open files and the projects.
+    pub(in crate::app) fn chat_refresh_mention(&mut self) {
+        let Some(query) = self.tools.chat.mention.as_ref().map(|m| m.query.clone()) else {
+            return;
+        };
+        let Some(folder) = self.chat_mention_folder() else {
+            self.tools.chat.mention = None;
             return;
         };
         let (projects, files) = self.chat_mention_sources();
-        let items = mention_items(&folder, &projects, &files);
-        let matches = filter_mentions(&items, "");
-        self.tools.chat.mention = Some(MentionState {
-            at,
-            query: String::new(),
-            items,
-            matches,
-            selected: 0,
-            first: 0,
-        });
+        self.prepare_index();
+        let index = &mut self.overlays.picker.index;
+        let indexing = !index.is_ready() && index.is_empty();
+        let Some(mention) = &mut self.tools.chat.mention else {
+            return;
+        };
+        let items = if indexing || query.trim().is_empty() {
+            let all = mention_items(&folder, &projects, &files);
+            let matches = filter_mentions(&all, &query);
+            matches.into_iter().map(|ix| all[ix].clone()).collect()
+        } else {
+            let folders = mention
+                .folders
+                .get_or_insert_with(|| index_folders(index, &projects));
+            index_mentions(index, &folder, &query, &projects, &files, folders)
+        };
+        mention.indexing = indexing;
+        mention.set_rows(&query, items);
+    }
+
+    /// The file index changed: the open mention list makes its folders and rows again.
+    pub(in crate::app) fn chat_index_changed(&mut self) {
+        if let Some(mention) = &mut self.tools.chat.mention {
+            mention.folders = None;
+            self.chat_refresh_mention();
+            self.request_redraw();
+        }
     }
 
     /// Opens, filters, or closes the mention list after the composer changed.
@@ -732,7 +1064,10 @@ impl App {
             return;
         }
         let query = field.text()[mention.at + 1..caret].to_owned();
-        mention.set_query(&query);
+        if query != mention.query {
+            mention.query = query;
+            self.chat_refresh_mention();
+        }
     }
 
     /// Puts the item at index `index` of the matches into the message.
@@ -762,6 +1097,8 @@ impl App {
                     self.tools.chat.mention = None;
                 } else if self.tools.chat.access_open {
                     self.tools.chat.access_open = false;
+                } else if self.tools.chat.model_open {
+                    self.tools.chat.model_open = false;
                 } else if self
                     .tools
                     .chat
@@ -826,10 +1163,15 @@ impl App {
         true
     }
 
-    /// Closes the mention list when the composer lost the focus.
+    /// Closes the mention list when the composer lost the focus, and the model picker when its
+    /// query field lost the focus.
     pub(in crate::app) fn chat_tick(&mut self) {
         if self.tools.chat.mention.is_some() && self.focus != Focus::Tool(ToolFocus::ChatComposer) {
             self.tools.chat.mention = None;
+            self.request_redraw();
+        }
+        if self.tools.chat.model_open && self.focus != Focus::Tool(ToolFocus::ChatModelQuery) {
+            self.tools.chat.model_open = false;
             self.request_redraw();
         }
         if self.tools.chat.folder.is_some() || self.tool_tab_shown(ToolKind::Chat) {
@@ -845,12 +1187,33 @@ impl App {
         if !matches!(hit, ToolHit::ChatAccess | ToolHit::ChatAccessRow(_)) {
             self.tools.chat.access_open = false;
         }
+        if !matches!(
+            hit,
+            ToolHit::ChatModel | ToolHit::ChatModelRow(_) | ToolHit::ChatModelQuery
+        ) {
+            self.tools.chat.model_open = false;
+        }
         match hit {
             ToolHit::ChatPanel | ToolHit::ChatTranscript => {}
             ToolHit::ChatNew => self.chat_new(),
             ToolHit::ChatStop => self.chat_stop(),
             ToolHit::ChatRestart => self.chat_restart(),
             ToolHit::ChatAccess => self.tools.chat.access_open = !self.tools.chat.access_open,
+            ToolHit::ChatModel => return self.chat_toggle_model_picker(),
+            ToolHit::ChatModelRow(ix) => {
+                if let Some(row) = self.tools.chat.model_rows().into_iter().nth(ix) {
+                    self.chat_set_model(row.model);
+                }
+                return;
+            }
+            ToolHit::ChatModelQuery => {
+                self.set_focus(Focus::Tool(ToolFocus::ChatModelQuery));
+                let field = &mut self.tools.chat.model_query;
+                let pos = field.view.position_at(x);
+                field.set_caret(pos, false);
+                self.pointer.drag = crate::app::Drag::Field;
+                return self.request_redraw();
+            }
             ToolHit::ChatAccessRow(ix) => {
                 if let Some(&mode) = AccessMode::ALL.get(ix) {
                     self.chat_set_access_mode(mode);
@@ -949,18 +1312,24 @@ mod tests {
         assert_eq!(
             refs,
             vec![
-                ("@./".to_owned(), MentionKind::Project),
-                ("@packages/ui/".to_owned(), MentionKind::Project),
                 ("@src/lib/Button.svelte".to_owned(), MentionKind::File),
                 ("@README.md".to_owned(), MentionKind::File),
                 ("@/elsewhere/notes.md".to_owned(), MentionKind::File),
                 ("@\"docs/my notes.md\"".to_owned(), MentionKind::File),
+                ("@./".to_owned(), MentionKind::Project),
+                ("@packages/ui/".to_owned(), MentionKind::Project),
             ]
         );
         let all = items(&folder);
-        assert_eq!(all[0].name, "app");
-        assert_eq!(all[2].name, "Button.svelte");
-        assert_eq!(all[2].path, "src/lib/Button.svelte");
+        assert_eq!(all[4].name, "app");
+        assert_eq!(all[0].name, "Button.svelte");
+        assert_eq!(all[0].path, "src/lib/Button.svelte");
+        // A folder row ends with `/`, as a project row does.
+        let lib = mention_item(&folder, &folder.join("src/lib"), MentionKind::Folder);
+        assert_eq!(
+            (lib.reference.as_str(), lib.kind.label()),
+            ("@src/lib/", "Folder")
+        );
     }
 
     #[test]
@@ -1012,7 +1381,7 @@ mod tests {
         assert_eq!(mention.selected, 0);
         mention.move_selection(true);
         assert_eq!(mention.selected, 1);
-        mention.set_query("re");
+        mention.set_rows("re", all.clone());
         assert_eq!(mention.selected, 0);
     }
 
