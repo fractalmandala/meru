@@ -14,7 +14,7 @@ The items are in order of priority. Each item must fit in one sprint. If an item
 
 | ID | Item | Reason | Size |
 | --- | --- | --- | --- |
-| X-01 | Status: spec ready for sprint 005. Meru Canvas: the personal Doop (`apps/doop`, own git) as one unit with Meru. Meru starts and stops it, shows it in a second Meru window, one canvas per project, Meru's light and dark mode, data in Meru's folder. Without Doop's agent, multiplayer, integrations, cloud parts, MCP, or desktop app. | The user asked (2026-12-24): Meru and the personal Doop are one unit. | L |
+| X-01 | Status: in progress in sprint 005. Meru Canvas: the personal Doop (`apps/doop`, own git) as one unit with Meru. Meru starts and stops it, shows it in a second Meru window, one canvas per project, Meru's light and dark mode, data in Meru's folder. Without Doop's agent, multiplayer, integrations, cloud parts, MCP, or desktop app. | The user asked (2026-12-24): Meru and the personal Doop are one unit. | L |
 | X-02 | One agent in both windows, through files: Meru keeps the frames of a Doop canvas as HTML files in the project and syncs them both ways (live), writes a frame screenshot to a file on request, and the Doop window gets a chat panel that is the same pi session as Meru's Agent tab. No MCP. | The user decided (2026-12-24): frames as files, plus a chat panel in the Doop window on the same session. | L |
 | X-03 | Code to design and design to code between Meru and Doop, for Svelte (with Fractalstyler) and for Rust GPUI, with a link between a frame and its file. | The user asked (2026-12-24). | L |
 | X-04 | `cargo xtask dmg` packs the built personal Doop into `Meru.app/Contents/Resources/doop`, so one install has both. | Follows from X-01 (one unit). | M |
