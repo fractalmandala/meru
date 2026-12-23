@@ -36,7 +36,7 @@ Before you start, read these files in full and follow them:
 - ${ROOT}/AGENTS.md (document rules, names, frontmatter, build rules)
 - ${ROOT}/docs/design-program/README.md (sprint process, rules, size rules, checks)
 - ${SKILLS.simpleEnglish} (all documents you write use its Plain mode)
-Hard rules: Rust builds only as \`nice -n 10 cargo <cmd> -j 2 -p <crate>\` for crates the sprint touches. Never replace /Applications/Meru.app. Never push to origin. Never run a workspace-wide cargo build. Stay on the Design side; put other problems in the parking lot of docs/design-program/BACKLOG.md.`
+Hard rules: Rust builds only as \`nice -n 10 cargo <cmd> -j 2 -p <crate>\` for crates the sprint touches. Never replace /Applications/Meru.app. Never push to origin. Never run a workspace-wide cargo build. Stay inside the program scope in docs/design-program/README.md; put other problems in the parking lot of docs/design-program/BACKLOG.md.`
 
 const VERDICT = {
   type: 'object',
@@ -117,7 +117,7 @@ Record for each suite: the command, the pass, fail and skip counts, the time, an
     `${COMMON}
 Task: verification round ${round}. You are independent: do not trust any earlier agent report. Follow ${SKILLS.verify} exactly.
 1. Read the spec ${ROOT}/${SPEC}. Make a checklist of every numbered behavior item.
-2. Read \`git diff\` and \`git status --short\` in ${ROOT}. Make sure that the changes match the spec and stay on the Design side.
+2. Read \`git diff\` and \`git status --short\` in ${ROOT}. Make sure that the changes match the spec and stay inside the program scope.
 3. Run every check for the changed areas again, fresh, and read the full output and exit codes.
 4. For each new regression test: revert only the fix (keep the test), run the test and see it FAIL, restore the fix, run it and see it PASS. After this, make sure that \`git diff\` is the same as in step 2.
 5. For each behavior item, write the evidence (command and result, or file and line). An item without evidence is a failure.

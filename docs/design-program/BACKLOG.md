@@ -14,6 +14,7 @@ The items are in order of priority. Each item must fit in one sprint. If an item
 
 | ID | Item | Reason | Size |
 | --- | --- | --- | --- |
+| C-01 | Agent chat with `@` mentions. A chat panel in Meru runs the pi agent through `pi_chat_core` from the `pi-chat` module. In the message box, `@` opens a filtered list of open files and projects, and the selected item goes into the message as a reference. | The user wants to talk to an agent about the open code without a separate app. This is Sprint 002. If the spec shows it is too large, it splits into C-01a and C-01b. | M |
 | D-01 | Follow the active file across nested projects. When the active `.svelte` tab belongs to a different Svelte project in the open folder, Design opens that project. | Design selects the project one time for each session. Today, the user must click Retry to change to the other project. | S |
 | D-02 | Edit attributes in the inspector. The user can change, add, and remove static attributes. The change uses the `setAttr` edit of the engine. | The Attributes section is read-only. The engine already has the edit. | M |
 | D-03 | Write prop values to the source. The Props tab gets a "Set in source" action. The action uses the `setProp` edit on the selected component instance. | Values in the Props tab change only the live preview. A reload loses them. | M |
@@ -32,6 +33,7 @@ These problems are outside the Design side. Sprints do not work on them unless t
 
 - Some code comments in `winc-pty`, `winc-app`, and `winc-version` name scripts from the `release/` folder. That folder was removed.
 - The first commit on `origin` contains `engine/node_modules` (576 files) and `engine/dist` (26 files).
+- `cargo fmt --all --check` fails at commit `90cd6e7`, before sprint 001. The command reports differences in about 30 files, in `meru-design`, `winc-app` (also the Design files), `winc-editor`, `winc-lsp`, and `winc`. Sprint 001 made its new code match `rustfmt`, but it did not format the old code.
 
 ## Done
 
