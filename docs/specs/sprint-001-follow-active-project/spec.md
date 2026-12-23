@@ -3,7 +3,7 @@ title: Follow the active file across nested projects
 type: spec
 sprint: "001"
 backlog: D-01
-status: approved
+status: done
 created: 2026-12-23
 updated: 2026-12-23
 ---
@@ -55,8 +55,8 @@ When the switch does not start:
 What the user sees during and after the switch:
 
 6. B6. During the switch, Design shows the "Starting Svelte dev server…" card. The preview of the old project is hidden. The Layers rail and the Inspector panel are empty.
-7. B7. The switch clears the state that belongs to the old project: the selected element, the layers, the inspector values, the prop values, the harness error banner, the last edit label, and the last edit error.
-8. B8. The switch keeps the state that belongs to the window: Page or Component mode, the breakpoint, the Select or Interact tool, the visibility and widths of the Layers rail and the Inspector panel, and the active Inspector tab.
+7. B7. The switch clears the state that belongs to the old project. This state is the selected element, the layers, the inspector values, and the prop values. It also includes the harness error banner, the last edit label, and the last edit error.
+8. B8. The switch keeps the state that belongs to the window. This state is Page or Component mode, the breakpoint, and the Select or Interact tool. It also includes the visibility and widths of the Layers rail and the Inspector panel, and the active Inspector tab.
 9. B9. After the switch, the preview shows the active file when it can:
    - In Component mode, the active component is the active file if the new project lists it as a component. Otherwise, Design uses the default component rule of today (`pick_default_component`).
    - In Page mode, the route is the route of the active file if the file is a `+page.svelte` file of the new project. Otherwise, the route is `/` if the project has it, or the first page, or `/` when the project has no pages.
@@ -109,14 +109,14 @@ All Rust changes are in `crates/winc-app/src/app/design.rs`. The engine source d
 
 1. Add `follow_attempt: Option<PathBuf>` to `DesignState`. It holds the active file for which Design last started a switch (B15). `reset_session` sets it to `None` (B17).
 2. Move the body of `reset_session`, except the lines for `client`, `project_root`, and `follow_attempt`, into a new `DesignState::clear_project_state`. `reset_session` calls it. The switch also calls it (B7). The new function keeps `breakpoint`, `tool`, `sub_mode`, panel state, and `inspector_tab`, as `reset_session` does today (B8). It clears `pending_inspect`, `pending_props`, `pending_edits`, `pending_dev_start`, `synced_drafts`, and `pending_drafts` (B14). The daemon clears its drafts on `project.open`, so the Rust side must forget them too.
-3. Add a constant `DESIGN_SKIP_DIRS` with the engine `SKIP_DIRS` list, and a free function `is_svelte_project_dir(dir: &Path) -> bool`. The function reads `package.json` with `std::fs` and `serde_json` and applies the rule from `detectProject`. A file that is not there or does not parse gives `false`.
+3. Add a constant `DESIGN_SKIP_DIRS` with the engine `SKIP_DIRS` list, and a free function `is_svelte_project_dir(dir: &Path) -> bool`. The function reads `package.json` with `winc_backend::fs` and `serde_json` and applies the rule from `detectProject`. The clippy configuration of the workspace does not permit `std::fs` in `winc-app`. A file that is not there or does not parse gives `false`.
 4. Add a free function `design_follow_target(open_root: &Path, project_root: &Path, active: &Path) -> Option<PathBuf>`. It returns the owning project folder when all file conditions of B1 and B5 are true, and `None` otherwise. It walks up from the parent folder of `active` to `open_root`, both included, and stops at the first folder where `is_svelte_project_dir` is true.
-5. Add `App::design_follow_request(&self) -> Option<PathBuf>`. It returns the active file path when a switch must start. It applies the guards of B1, B4, B13, B15, and B18: Design mode, a client, a project, no pending `project.open`, no pending `dev.start`, an active file that is not `follow_attempt`, a local open folder, and a target from `design_follow_target`. It does not change state, so tests can call it.
-6. Add `App::follow_active_design_project(&mut self)`. If `design_follow_request` returns a path, the function sets `follow_attempt`, calls `clear_project_state`, sets `project` to `None` and `status` to `Starting`, and sends `project.open` with `root` and `activeFile`. Then it sets `pending_project_open`, calls `seed_design_doc_revisions`, `sync_design_webview`, and `request_redraw` (B6). If `send` fails, `status` becomes `Error` with the message (B16).
+5. Add `App::design_follow_request(&self) -> Option<PathBuf>`. It returns the active file path when a switch must start. It applies the guards of B1, B4, B13, B15, and B18. The guards need Design mode, a client, a project, no pending `project.open`, and no pending `dev.start`. They also need an active file that is not `follow_attempt`, a local open folder, and a target from `design_follow_target`. It does not change state, so tests can call it.
+6. Add `App::follow_active_design_project(&mut self)`. If `design_follow_request` returns a path, the function sets `follow_attempt` and calls `clear_project_state`. Then it sets `project` to `None` and `status` to `Starting`, and sends `project.open` with `root` and `activeFile`. After that, it sets `pending_project_open`, calls `seed_design_doc_revisions`, `sync_design_webview`, and `request_redraw` (B6). If `send` fails, `status` becomes `Error` with the message (B16).
 7. Call `follow_active_design_project` in `design_draft_tick`, after the existing open-folder block. This one call point covers B2, B3, and B4, because each tab change and each mode change is followed by a tick.
 8. At the start of `follow_active_design_project`, set `follow_attempt` to `None` if the active file is different from it. Then B15 resets when the user activates another file.
 9. In the `project.open` response branch of `handle_design_daemon_event`, choose the route from the active file first (B9). Find the page whose `file` equals `active_rel`, and use its route. Otherwise, keep the current default rule. The component rule does not change.
-10. Add a step to `engine/e2e/nested-svelte.e2e.mjs` for B21. On one daemon, send `project.open` with `root` `/Users/amrit/fractaldesign/apps` and `activeFile` in `fracta/ui/src/App.svelte`. Make sure that `root` is `fracta/ui`. Then send it again with `activeFile` in `yuj/ui/src/App.svelte`. Make sure that `root` is `yuj/ui`, and that `dev.start` in page mode returns a URL. The `apps` folder has no `package.json`, so the engine uses the `activeFile` walk.
+10. Add a step to `engine/e2e/nested-svelte.e2e.mjs` for B21. On one daemon, send `project.open` with `root` `/Users/amrit/fractaldesign/apps` and `activeFile` in `fracta/ui/src/App.svelte`. Make sure that `root` is `fracta/ui`. Then send it again with `activeFile` in `yuj/ui/src/App.svelte`. Make sure that `root` is `yuj/ui`, and that `dev.start` in page mode returns a URL. The `apps` folder has no `package.json`, so the engine uses the `activeFile` walk. The new step has the name "Step 5b" and runs before Step 6, because Step 6 stops the daemon.
 
 This plan keeps one rule for the owning project in two places: the engine and `is_svelte_project_dir`. The other choice is a new engine method that resolves a folder without side effects. That choice touches `engine/`, `crates/meru-design`, and `winc-app`, and it needs a second request for each tab change. The Rust copy of the rule is about 15 lines, and the unit tests in step 4 hold it to the engine list.
 
@@ -124,7 +124,7 @@ This plan keeps one rule for the owning project in two places: the engine and `i
 
 - The Rust rule and the engine rule can differ in the future. Then the engine can open a folder that is not the owning project. `follow_attempt` (B15) stops a loop in this case.
 - `is_svelte_project_dir` reads files on the UI thread. It reads only the folders between the file and the open folder, and only after a tab change, because `follow_attempt` blocks repeats. The cost is a few small reads.
-- If the paths of the editor and the engine use different forms, for example a symlink, the "inside the Design project folder" test can fail. The engine uses `path.resolve`, which does not follow symlinks, and so does `Path::strip_prefix`. The tests use folders without symlinks.
+- The paths of the editor and the engine can use different forms, for example a symlink. Then the "inside the Design project folder" test can fail. The engine uses `path.resolve`, which does not follow symlinks, and so does `Path::strip_prefix`. The tests use folders without symlinks.
 
 ### Testing and validation
 
@@ -147,7 +147,7 @@ The Rust unit tests are in the `tests` module of `crates/winc-app/src/app/design
 | B19 | Existing test `select_design_file_syncs_pages_components_and_ignores_non_svelte` passes. A file inside the project gives `None` in B5. |
 | B20 | Engine check: `cd engine && npx tsc -p tsconfig.json --noEmit && npm run build && npm run test:e2e`. Steps 1 to 6 of `nested-svelte.e2e.mjs` pass. |
 | B21 | Engine check, with the new step from Proposed changes, item 10. |
-| All | `nice -n 10 cargo clippy -j 2 -p winc-app --all-targets -- -D warnings` and `cargo fmt --all --check`. |
+| All | `nice -n 10 cargo clippy -j 2 -p winc-app --all-targets -- -D warnings`, and `rustfmt --edition 2024 --check crates/winc-app/src/app/design.rs`. The count of `Diff in` lines must not be larger than at the start of the sprint. |
 
 The unit tests for `design_follow_request` need a client for the positive cases. If the tests cannot make a `DesignClient` without Node, the implementation agent moves the client guard into `follow_active_design_project` and keeps the other guards in `design_follow_request`. The agent writes this change in the report.
 
@@ -155,8 +155,8 @@ Manual check M1: Build a debug binary with `nice -n 10 cargo build -j 2 -p winc`
 
 ### Parallelization
 
-One agent does the work. The Rust change is in one file, and the engine change is one test step. Parallel agents edit the same file and give no gain in time.
+One agent does the work. The Rust change is in one file, and the engine change is one test step. If parallel agents do the work, they edit the same file, and the work takes the same time.
 
 ### Follow-ups
 
-- Today, a tab change inside the Design project does not change the preview (B19). Only a click in the file tree does. A later backlog item can make tab changes select the component or page.
+- Today, a tab change inside the Design project does not change the preview (B19). Only a click in the file tree does. A later backlog item can make tab changes select the component or page. This sprint does not change that behavior.

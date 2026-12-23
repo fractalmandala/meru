@@ -15,7 +15,6 @@ The items are in order of priority. Each item must fit in one sprint. If an item
 | ID | Item | Reason | Size |
 | --- | --- | --- | --- |
 | C-01 | Agent chat with `@` mentions. A chat panel in Meru runs the pi agent through `pi_chat_core` from the `pi-chat` module. In the message box, `@` opens a filtered list of open files and projects, and the selected item goes into the message as a reference. | The user wants to talk to an agent about the open code without a separate app. This is Sprint 002. If the spec shows it is too large, it splits into C-01a and C-01b. | M |
-| D-01 | Follow the active file across nested projects. When the active `.svelte` tab belongs to a different Svelte project in the open folder, Design opens that project. | Design selects the project one time for each session. Today, the user must click Retry to change to the other project. | S |
 | D-02 | Edit attributes in the inspector. The user can change, add, and remove static attributes. The change uses the `setAttr` edit of the engine. | The Attributes section is read-only. The engine already has the edit. | M |
 | D-03 | Write prop values to the source. The Props tab gets a "Set in source" action. The action uses the `setProp` edit on the selected component instance. | Values in the Props tab change only the live preview. A reload loses them. | M |
 | D-04 | Change the tag of an element. The inspector header gets a tag field that uses the `setTag` edit, for example to change `div` to `section`. | The engine has the edit, but the interface has no control for it. | S |
@@ -26,6 +25,7 @@ The items are in order of priority. Each item must fit in one sprint. If an item
 | D-08 | Custom breakpoints. The user can type a width in addition to Fit, 1280, 768, and 390. Meru keeps the value for each project. | The fixed widths do not match all design systems. | S |
 | D-09 | Keyboard shortcuts for Design mode. Add shortcuts and command palette entries for Select and Interact, for the breakpoints, and for Page and Component mode. | Today, these controls work only with the mouse. | S |
 | D-10 | Clear dev server errors. When `vite dev` stops, the Design error banner shows the last log lines and the command, with Copy and Retry buttons. | Today, the error is a short status text. | S |
+| D-11 | Follow tab changes inside the Design project. When the active `.svelte` tab is a page or a component of the Design project, the preview selects it. | Follow-up from sprint 001. Today, only a click in the file tree selects a file in the preview. A tab change does not. | S |
 
 ## Parking lot
 
@@ -40,3 +40,4 @@ These problems are outside the Design side. Sprints do not work on them unless t
 | ID | Item | Sprint |
 | --- | --- | --- |
 | None | Open nested Svelte and Vite projects (`fracta/ui`, `yuj/ui`) in Design, with `App.svelte` and any component. | Before the program |
+| D-01 | Follow the active file across nested projects. When the active `.svelte` tab belongs to a different Svelte project in the open folder, Design opens that project. | 001 |

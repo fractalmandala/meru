@@ -31,6 +31,7 @@ const FRACTA_WORKSPACE = '/Users/amrit/fractaldesign/apps/fracta'
 const FRACTA_UI_ROOT = path.join(FRACTA_WORKSPACE, 'ui')
 const YUJ_WORKSPACE = '/Users/amrit/fractaldesign/apps/yuj'
 const YUJ_UI_ROOT = path.join(YUJ_WORKSPACE, 'ui')
+const APPS_WORKSPACE = '/Users/amrit/fractaldesign/apps'
 const APP_FILE = 'src/App.svelte'
 const STATUS_FILE = 'src/lib/components/Status.svelte'
 const TITLEBAR_FILE = 'src/lib/components/TitlebarApp.svelte'
@@ -380,6 +381,25 @@ async function main() {
       assert.equal(btnStyles.height, 25, `Expected global .btn-lined height=25, got ${btnStyles.height}`)
       assert.ok(btnStyles.paddingLeft >= 12, `Expected global .btn-lined paddingLeft >= 12, got ${btnStyles.paddingLeft}`)
       assert.equal(pageErrors.length, 0, `Expected zero uncaught page errors, got: ${JSON.stringify(pageErrors)}`)
+    })
+
+    // Step 5b — B21: one daemon follows activeFile across nested projects of one open folder
+    await runStep('Step 5b — B21: repeated project.open on apps/ follows activeFile from fracta/ui to yuj/ui', async () => {
+      const fracta = await daemon.rpc('project.open', {
+        root: APPS_WORKSPACE,
+        activeFile: path.join(FRACTA_UI_ROOT, APP_FILE)
+      })
+      assert.equal(fracta.root, FRACTA_UI_ROOT, `Expected root=${FRACTA_UI_ROOT}, got ${fracta.root}`)
+
+      const yuj = await daemon.rpc('project.open', {
+        root: APPS_WORKSPACE,
+        activeFile: path.join(YUJ_UI_ROOT, APP_FILE)
+      })
+      assert.equal(yuj.root, YUJ_UI_ROOT, `Expected root=${YUJ_UI_ROOT}, got ${yuj.root}`)
+
+      const devPage = await daemon.rpc('dev.start', { mode: 'page', route: '/' })
+      assert.ok(devPage && typeof devPage.url === 'string', 'dev.start (page) on yuj/ui did not return url')
+      for (const pid of listChildPids(daemon.pid)) observedChildPids.add(pid)
     })
 
     // Step 6 — Zero leaked child processes on daemon shutdown

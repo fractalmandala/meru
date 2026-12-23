@@ -62,6 +62,21 @@ pub const SPLITTER_HIT_W: f32 = 8.0;
 /// File extensions eligible for live `draft.sync` forwarding to the design daemon.
 const DESIGN_DRAFT_EXTENSIONS: &[&str] = &["svelte", "sass", "scss", "css", "js", "ts"];
 
+/// Folder names that never hold a followed project; mirrors `SKIP_DIRS` in `engine/orchestrator/project.ts`.
+const DESIGN_SKIP_DIRS: &[&str] = &[
+    "node_modules",
+    ".git",
+    ".build",
+    "build",
+    "dist",
+    "target",
+    ".svelte-kit",
+    "vendor",
+    "verify-evidence",
+    ".verify",
+    "coverage",
+];
+
 /// Compound component sub-part suffixes deprioritized when picking a default component.
 const COMPOUND_SUBPART_SUFFIXES: &[&str] = &[
     "Content",
@@ -765,6 +780,8 @@ pub struct DesignState {
     pub pending_project_open: Option<u64>,
     /// Request ID awaiting `dev.start` response.
     pub pending_dev_start: Option<u64>,
+    /// Active file for which Design last started a project switch.
+    pub(crate) follow_attempt: Option<PathBuf>,
     /// Request awaiting `inspect.at` response `(req_id, file, line, col)`.
     pending_inspect: Option<(u64, String, u32, u32)>,
     /// Request awaiting `inspect.props` response `(req_id, file)`.
@@ -833,6 +850,7 @@ impl DesignState {
             client: None,
             pending_project_open: None,
             pending_dev_start: None,
+            follow_attempt: None,
             pending_inspect: None,
             pending_props: None,
             pending_edits: HashMap::new(),
@@ -870,8 +888,14 @@ impl DesignState {
     /// Resets the daemon session and clears cached project/route state.
     pub fn reset_session(&mut self) {
         self.client = None;
-        self.project = None;
         self.project_root = None;
+        self.follow_attempt = None;
+        self.clear_project_state();
+    }
+
+    /// Clears the state of the current Design project, but keeps the daemon and window state.
+    pub(crate) fn clear_project_state(&mut self) {
+        self.project = None;
         self.pending_project_open = None;
         self.pending_dev_start = None;
         self.pending_inspect = None;
@@ -1122,6 +1146,67 @@ impl App {
                 self.design.status = DesignStatus::Error(err);
             }
         }
+    }
+
+    /// Returns the active file when Design must switch to the nested project that owns it.
+    pub(crate) fn design_follow_request(&self) -> Option<PathBuf> {
+        if self.design.mode != AppMode::Design
+            || self.design.client.is_none()
+            || self.design.pending_project_open.is_some()
+            || self.design.pending_dev_start.is_some()
+        {
+            return None;
+        }
+        let project = self.design.project.as_ref()?;
+        let active = self.editor.active()?.path.as_deref()?;
+        if self.design.follow_attempt.as_deref() == Some(active) {
+            return None;
+        }
+        let root = self.editor.root()?;
+        if winc_backend::is_remote(root) {
+            return None;
+        }
+        design_follow_target(root, Path::new(&project.root), active)?;
+        Some(active.to_path_buf())
+    }
+
+    /// Reopens the design session on the project that owns the active `.svelte` tab.
+    pub(crate) fn follow_active_design_project(&mut self) {
+        let active = self.editor.active().and_then(|d| d.path.as_deref());
+        if self.design.follow_attempt.as_deref() != active {
+            self.design.follow_attempt = None;
+        }
+        let Some(active) = self.design_follow_request() else {
+            return;
+        };
+        let Some(root) = self.editor.root().map(Path::to_path_buf) else {
+            return;
+        };
+        self.design.clear_project_state();
+        self.design.status = DesignStatus::Starting;
+        let params = serde_json::json!({
+            "root": root.to_string_lossy(),
+            "activeFile": active.to_string_lossy(),
+        });
+        self.design.follow_attempt = Some(active);
+        let res = self
+            .design
+            .client
+            .as_ref()
+            .map(|c| c.send("project.open", params));
+        match res {
+            Some(Ok(id)) => {
+                self.design.pending_project_open = Some(id);
+                self.seed_design_doc_revisions();
+            }
+            Some(Err(err)) => {
+                self.design.status = DesignStatus::Error(err);
+            }
+            None => {}
+        }
+        self.relayout();
+        self.sync_design_webview();
+        self.request_redraw();
     }
 
     /// Clears any error and restarts the Design mode daemon/dev server.
@@ -1653,9 +1738,15 @@ impl App {
                                     .map_or_else(|| "/".to_owned(), |p| p.route.clone())
                             };
                             let active_rel = self.active_design_file_rel(Some(Path::new(&info.root)));
+                            let active_route = active_rel.as_deref().and_then(|rel| {
+                                info.pages
+                                    .iter()
+                                    .find(|p| p.file.as_deref() == Some(rel))
+                                    .map(|p| p.route.clone())
+                            });
                             let default_component =
                                 pick_default_component(&info.components, active_rel.as_deref());
-                            self.design.active_route = default_route;
+                            self.design.active_route = active_route.unwrap_or(default_route);
                             self.design.active_component = default_component;
                             self.design.project = Some(info);
                             self.start_design_dev_server();
@@ -2087,6 +2178,7 @@ impl App {
             self.design.reset_session();
             self.sync_design_webview();
         }
+        self.follow_active_design_project();
 
         self.design.client.as_ref()?;
 
@@ -2516,6 +2608,44 @@ pub(crate) fn find_matching_showcase_route(
         let trimmed = route.trim_end_matches('/').to_ascii_lowercase();
         trimmed.ends_with(&suffix).then_some(route)
     })
+}
+
+/// Returns `true` if `dir/package.json` lists `@sveltejs/kit`, or both `vite` and `svelte`.
+fn is_svelte_project_dir(dir: &Path) -> bool {
+    let Ok(text) = winc_backend::fs::read_to_string(dir.join("package.json")) else {
+        return false;
+    };
+    let Ok(pkg) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return false;
+    };
+    let has = |name: &str| {
+        ["dependencies", "devDependencies"]
+            .iter()
+            .any(|key| pkg.get(key).and_then(|deps| deps.get(name)).is_some())
+    };
+    has("@sveltejs/kit") || (has("vite") && has("svelte"))
+}
+
+/// Returns the nested Svelte project under `open_root` that owns `active`, when Design must
+/// switch to it from `project_root`.
+fn design_follow_target(open_root: &Path, project_root: &Path, active: &Path) -> Option<PathBuf> {
+    if !is_svelte_path(active) || active.starts_with(project_root) {
+        return None;
+    }
+    let rel = active.strip_prefix(open_root).ok()?;
+    if rel
+        .components()
+        .any(|c| DESIGN_SKIP_DIRS.iter().any(|skip| c.as_os_str() == *skip))
+        || is_svelte_project_dir(open_root)
+    {
+        return None;
+    }
+    active
+        .ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(open_root))
+        .find(|dir| is_svelte_project_dir(dir))
+        .map(Path::to_path_buf)
 }
 
 /// Returns `true` if `path` has a `.svelte` extension (case-insensitive).
@@ -4569,5 +4699,351 @@ mod tests {
             pick_default_component(&sveltekit_with_app, Some("src/routes/+page.svelte")),
             Some("src/lib/ButtonRoot.svelte".to_owned())
         );
+    }
+
+    /// Temporary folder for follow tests, removed on drop.
+    struct FollowDir(PathBuf);
+
+    impl Drop for FollowDir {
+        #[allow(clippy::disallowed_methods, reason = "local test folder")]
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Makes a canonical temporary open folder with the given `(path, content)` files.
+    #[allow(clippy::disallowed_methods, reason = "local test folder")]
+    fn follow_dir(name: &str, files: &[(&str, &str)]) -> FollowDir {
+        let dir = std::env::temp_dir().join(format!("meru_design_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = std::fs::canonicalize(&dir).unwrap();
+        for (rel, content) in files {
+            let path = dir.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
+        }
+        FollowDir(dir)
+    }
+
+    const VITE_PKG: &str = r#"{"devDependencies":{"vite":"8.0.0","svelte":"5.0.0"}}"#;
+    const KIT_PKG: &str = r#"{"devDependencies":{"@sveltejs/kit":"2.0.0"}}"#;
+
+    /// Spawns a client on a process that reads nothing, so tests run without Node.
+    fn idle_design_client() -> DesignClient {
+        let mut cmd = std::process::Command::new("sleep");
+        cmd.arg("30");
+        DesignClient::spawn_command(cmd, Arc::new(|_| {})).expect("sleep should spawn")
+    }
+
+    fn follow_project(root: &Path) -> ProjectInfo {
+        ProjectInfo {
+            kind: ProjectKind::ViteSvelte,
+            root: root.to_string_lossy().into_owned(),
+            pages: Vec::new(),
+            components: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn design_follow_target_finds_owning_nested_project() {
+        let ws = follow_dir(
+            "follow_target",
+            &[
+                ("a/ui/package.json", VITE_PKG),
+                ("b/ui/package.json", KIT_PKG),
+                ("b/ui/src/lib/X.svelte", "<p>x</p>"),
+            ],
+        );
+        let root = &ws.0;
+        assert_eq!(
+            design_follow_target(
+                root,
+                &root.join("a/ui"),
+                &root.join("b/ui/src/lib/X.svelte")
+            ),
+            Some(root.join("b/ui"))
+        );
+    }
+
+    #[test]
+    fn design_follow_target_rejects_ineligible_files() {
+        let ws = follow_dir(
+            "follow_reject",
+            &[
+                ("a/ui/package.json", VITE_PKG),
+                ("a/ui/inner/package.json", KIT_PKG),
+                ("b/ui/package.json", KIT_PKG),
+                ("b/ui/node_modules/lib/package.json", KIT_PKG),
+                ("c/broken/package.json", "{ not json"),
+            ],
+        );
+        let root = &ws.0;
+        let project = root.join("a/ui");
+        let target = |rel: &str| design_follow_target(root, &project, &root.join(rel));
+
+        // A non-`.svelte` file.
+        assert_eq!(target("b/ui/src/store.ts"), None);
+        // A file outside the open folder.
+        assert_eq!(
+            design_follow_target(root, &project, Path::new("/elsewhere/ui/src/X.svelte")),
+            None
+        );
+        // A path with a skipped folder.
+        assert_eq!(target("b/ui/node_modules/lib/X.svelte"), None);
+        // No owning project, and a `package.json` that does not parse.
+        assert_eq!(target("docs/X.svelte"), None);
+        assert_eq!(target("c/broken/X.svelte"), None);
+        // Inside the Design project, also in a project nested inside it.
+        assert_eq!(target("a/ui/src/X.svelte"), None);
+        assert_eq!(target("a/ui/inner/src/X.svelte"), None);
+        // The positive case for the same folder.
+        assert_eq!(target("b/ui/src/X.svelte"), Some(root.join("b/ui")));
+
+        // The open folder is itself a Svelte project.
+        let flat = follow_dir(
+            "follow_reject_flat",
+            &[("package.json", KIT_PKG), ("b/ui/package.json", KIT_PKG)],
+        );
+        assert_eq!(
+            design_follow_target(
+                &flat.0,
+                &flat.0.join("a"),
+                &flat.0.join("b/ui/src/X.svelte")
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn design_follow_request_after_tab_change() {
+        let ws = follow_dir(
+            "follow_request",
+            &[
+                ("a/ui/package.json", VITE_PKG),
+                ("a/ui/src/A.svelte", "<p>a</p>"),
+                ("b/ui/package.json", KIT_PKG),
+                ("b/ui/src/B.svelte", "<p>b</p>"),
+            ],
+        );
+        let root = ws.0.clone();
+        let a_file = root.join("a/ui/src/A.svelte");
+        let b_file = root.join("b/ui/src/B.svelte");
+        let mut editor = Editor::default();
+        editor.open_folder(&root).unwrap();
+        editor.open(&a_file);
+        editor.open(&b_file);
+        let mut app = App::for_test(editor, Config::default());
+        app.design.project_root = Some(root.clone());
+        app.design.project = Some(follow_project(&root.join("a/ui")));
+        app.design.client = Some(idle_design_client());
+
+        // B4: Code mode does no Design work.
+        assert_eq!(app.design_follow_request(), None);
+
+        app.design.mode = AppMode::Design;
+        assert_eq!(app.design_follow_request(), Some(b_file.clone()));
+
+        // B13: no switch while `project.open` or `dev.start` is in progress.
+        app.design.pending_project_open = Some(3);
+        assert_eq!(app.design_follow_request(), None);
+        app.design.pending_project_open = None;
+        app.design.pending_dev_start = Some(4);
+        assert_eq!(app.design_follow_request(), None);
+        app.design.pending_dev_start = None;
+
+        // B15: one switch for each activation of a file.
+        app.design.follow_attempt = Some(b_file.clone());
+        assert_eq!(app.design_follow_request(), None);
+        app.design.follow_attempt = None;
+
+        // B18: no switch without a running daemon.
+        let client = app.design.client.take();
+        assert_eq!(app.design_follow_request(), None);
+        app.design.client = client;
+
+        // B2, B3: the tick starts the switch for the active tab.
+        app.design.selected_ref = Some(
+            serde_json::from_str(r#"{"file":"src/A.svelte","line":1,"col":1,"tag":"p"}"#).unwrap(),
+        );
+        app.design_draft_tick(Instant::now());
+        assert!(app.design.pending_project_open.is_some());
+        assert_eq!(app.design.follow_attempt.as_deref(), Some(b_file.as_path()));
+        assert_eq!(app.design.project, None);
+        assert_eq!(app.design.selected_ref, None);
+        assert_eq!(app.design.status, DesignStatus::Starting);
+        // A second tick does not start the switch again.
+        let pending = app.design.pending_project_open;
+        app.design_draft_tick(Instant::now());
+        assert_eq!(app.design.pending_project_open, pending);
+
+        // B12: after the switch, a tab of the old project starts a switch back.
+        app.design.pending_project_open = None;
+        app.design.project = Some(follow_project(&root.join("b/ui")));
+        app.editor.open(&a_file);
+        assert_eq!(app.design_follow_request(), Some(a_file.clone()));
+
+        app.follow_active_design_project();
+        assert_eq!(app.design.follow_attempt.as_deref(), Some(a_file.as_path()));
+        assert!(app.design.pending_project_open.is_some());
+
+        // B15: the engine opened a different folder, so `B.svelte` is not tried again ...
+        app.design.pending_project_open = None;
+        app.design.project = Some(follow_project(&root.join("a/ui")));
+        app.design.follow_attempt = Some(b_file.clone());
+        app.editor.open(&b_file);
+        app.follow_active_design_project();
+        assert!(app.design.pending_project_open.is_none());
+        // ... until the user activates another file and then `B.svelte` again.
+        app.editor.open(&a_file);
+        app.follow_active_design_project();
+        assert_eq!(app.design.follow_attempt, None);
+        app.editor.open(&b_file);
+        assert_eq!(app.design_follow_request(), Some(b_file));
+    }
+
+    #[test]
+    fn design_clear_project_state_keeps_window_state() {
+        let mut app = App::for_test(Editor::default(), Config::default());
+        let d = &mut app.design;
+        d.sub_mode = DesignSubMode::Component;
+        d.breakpoint = Breakpoint::Mobile;
+        d.tool = DesignTool::Preview;
+        d.show_layers = false;
+        d.show_inspector = false;
+        d.layers_width = 300.0;
+        d.inspector_width = 320.0;
+        d.inspector_tab = InspectorTab::Props;
+        d.project = Some(follow_project(Path::new("/tmp/a/ui")));
+        let r: ElementRef =
+            serde_json::from_str(r#"{"file":"src/A.svelte","line":1,"col":1,"tag":"p"}"#).unwrap();
+        d.selected_ref = Some(r.clone());
+        d.layers.push(FlatLayer {
+            r#ref: r,
+            label: "p".to_owned(),
+            depth: 0,
+            selected: true,
+            has_children: false,
+        });
+        d.prop_values
+            .insert("label".to_owned(), serde_json::json!("Hi"));
+        d.harness_error = Some(HarnessErrorBanner {
+            file: None,
+            message: "boom".to_owned(),
+            missing_context: None,
+            suggested_parent: None,
+            suggested_route: None,
+        });
+        d.last_edit_label = Some("Set text".to_owned());
+        d.last_edit_error = Some("failed".to_owned());
+        d.pending_inspect = Some((9, "src/A.svelte".to_owned(), 1, 1));
+        d.pending_props = Some((10, "src/A.svelte".to_owned()));
+        d.synced_drafts
+            .insert(PathBuf::from("/tmp/a/ui/src/A.svelte"));
+        d.pending_drafts
+            .insert(PathBuf::from("/tmp/a/ui/src/A.svelte"), Instant::now());
+
+        d.clear_project_state();
+
+        // B7 and B14: project state and pending requests are clear.
+        assert_eq!(d.project, None);
+        assert_eq!(d.selected_ref, None);
+        assert!(d.layers.is_empty());
+        assert!(d.prop_values.is_empty());
+        assert_eq!(d.harness_error, None);
+        assert_eq!(d.last_edit_label, None);
+        assert_eq!(d.last_edit_error, None);
+        assert_eq!(d.pending_inspect, None);
+        assert_eq!(d.pending_props, None);
+        assert!(d.pending_edits.is_empty());
+        assert!(d.synced_drafts.is_empty());
+        assert!(d.pending_drafts.is_empty());
+
+        // B8: window state is kept.
+        assert_eq!(d.sub_mode, DesignSubMode::Component);
+        assert_eq!(d.breakpoint, Breakpoint::Mobile);
+        assert_eq!(d.tool, DesignTool::Preview);
+        assert!(!d.show_layers);
+        assert!(!d.show_inspector);
+        assert_eq!(d.layers_width, 300.0);
+        assert_eq!(d.inspector_width, 320.0);
+        assert_eq!(d.inspector_tab, InspectorTab::Props);
+
+        // B14: a late `inspect.at` response of the old project changes nothing.
+        app.handle_design_event(DesignUserEvent::Daemon(DesignEvent::Response {
+            id: 9,
+            result: serde_json::json!({ "tag": "p" }),
+        }));
+        assert_eq!(app.design.inspection, None);
+        assert_eq!(app.design.selected_ref, None);
+    }
+
+    #[test]
+    fn design_project_open_response_uses_active_page_route() {
+        let ws = follow_dir(
+            "follow_route",
+            &[
+                ("src/routes/+page.svelte", "<h1>home</h1>"),
+                ("src/routes/about/+page.svelte", "<h1>about</h1>"),
+                ("src/lib/Button.svelte", "<button>b</button>"),
+            ],
+        );
+        let root = ws.0.clone();
+        let project = ProjectInfo {
+            kind: ProjectKind::Sveltekit,
+            root: root.to_string_lossy().into_owned(),
+            pages: vec![
+                PageInfo {
+                    route: "/".to_owned(),
+                    file: Some("src/routes/+page.svelte".to_owned()),
+                    dynamic: false,
+                },
+                PageInfo {
+                    route: "/about".to_owned(),
+                    file: Some("src/routes/about/+page.svelte".to_owned()),
+                    dynamic: false,
+                },
+            ],
+            components: vec![ComponentInfo {
+                name: "Button".to_owned(),
+                file: "src/lib/Button.svelte".to_owned(),
+                category: None,
+            }],
+        };
+        let open = |app: &mut App| {
+            app.design.pending_project_open = Some(1);
+            app.handle_design_event(DesignUserEvent::Daemon(DesignEvent::Response {
+                id: 1,
+                result: serde_json::to_value(&project).unwrap(),
+            }));
+        };
+
+        // B9: the active `+page.svelte` tab picks its route.
+        let mut editor = Editor::default();
+        editor.open_folder(&root).unwrap();
+        editor.open(&root.join("src/routes/about/+page.svelte"));
+        let mut app = App::for_test(editor, Config::default());
+        open(&mut app);
+        assert_eq!(app.design.active_route, "/about");
+
+        // B9: a component tab keeps the default route and picks the component.
+        app.editor.open(&root.join("src/lib/Button.svelte"));
+        open(&mut app);
+        assert_eq!(app.design.active_route, "/");
+        assert_eq!(
+            app.design.active_component.as_deref(),
+            Some("src/lib/Button.svelte")
+        );
+
+        // B9a: a manual route stays when a tab of the same project becomes active.
+        app.design.mode = AppMode::Design;
+        app.design.project_root = Some(root.clone());
+        app.design.client = Some(idle_design_client());
+        app.navigate_design_route("/about".to_owned());
+        app.design.pending_dev_start = None;
+        app.editor.open(&root.join("src/routes/+page.svelte"));
+        assert_eq!(app.design_follow_request(), None);
+        app.follow_active_design_project();
+        assert_eq!(app.design.active_route, "/about");
     }
 }
