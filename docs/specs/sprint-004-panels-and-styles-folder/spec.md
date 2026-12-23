@@ -3,7 +3,7 @@ title: Panel shortcuts, tool tabs in the panels, and a saved styles folder
 type: spec
 sprint: "004"
 backlog: E-03, E-04, E-05
-status: draft
+status: approved
 created: 2026-12-24
 updated: 2026-12-24
 ---
@@ -42,7 +42,7 @@ This sprint has three parts. Part A gives each side of the window its own shortc
 12. The commands "Terminal: Toggle Panel" and the command for the other terminal panel stay in the Command Palette, without a default shortcut. A user shortcut in `config.json` still works for them.
 13. The status bar buttons for the two panels stay. Their tooltips show the new shortcuts.
 
-**Open question:** Your `~/Library/Application Support/meru/config.json` binds `toggleTerminalPanel` to `alt+cmd+b`. A user binding wins over the preset, so ⌘⌥B would keep its old meaning. The proposed answer: the sprint removes this one line from your `config.json` during the live check, after it saves a copy.
+**Decision (2026-12-24):** The user's `config.json` bound `toggleTerminalPanel` to `alt+cmd+b`. A user binding wins over the preset. With the user's approval, the binding was removed from `config.json`. The copy is at `/tmp/meru-config.json.bak`.
 
 #### Part B: tools as tabs in the panels (E-04)
 
@@ -59,7 +59,7 @@ This sprint has three parts. Part A gives each side of the window its own shortc
 24. Design mode and Code mode show the same panels with the same tabs.
 25. The tool state (chat transcript, notes text, OKLCH values, open style file) does not change when the user switches tabs, hides a panel, or moves a tab to the other panel.
 
-**Open question:** Problems is a tool, but you did not name it. The proposed answer is in B15: a fixed tab in the bottom panel, as in VS Code.
+**Decision (2026-12-24):** The user approved B15. Problems is a fixed tab in the bottom panel.
 
 #### Part C: the styles folder of Fractalstyler is saved (E-05)
 

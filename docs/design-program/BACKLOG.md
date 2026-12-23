@@ -14,9 +14,9 @@ The items are in order of priority. Each item must fit in one sprint. If an item
 
 | ID | Item | Reason | Size |
 | --- | --- | --- | --- |
-| E-03 | Status: spec ready for sprint 004. One shortcut for each side: ⌘B left sidebar, ⌘⌥B right panel, ⌘J bottom panel, whatever the panel holds. | The user asked (2026-12-24). | S |
-| E-04 | Status: spec ready for sprint 004. The five tools become fixed tabs in the panels, with icons, instead of buttons in the status bar. A tab can move to the other panel. | The user asked (2026-12-24). | M |
-| E-05 | Status: spec ready for sprint 004. Fractalstyler saves its styles folder and pinned files in `state.json`, so a restart or a new build keeps them. | The user asked (2026-12-24). | S |
+| E-03 | Status: in progress in sprint 004. One shortcut for each side: ⌘B left sidebar, ⌘⌥B right panel, ⌘J bottom panel, whatever the panel holds. | The user asked (2026-12-24). | S |
+| E-04 | Status: in progress in sprint 004. The five tools become fixed tabs in the panels, with icons, instead of buttons in the status bar. A tab can move to the other panel. | The user asked (2026-12-24). | M |
+| E-05 | Status: in progress in sprint 004. Fractalstyler saves its styles folder and pinned files in `state.json`, so a restart or a new build keeps them. | The user asked (2026-12-24). | S |
 | C-02 | Design context for the agent. The chat agent can read the Design selection: the selected element, its source file and line, its styles and props, and a screenshot of the preview. It can also apply changes through the Design edits. Example: the user selects a button and writes "make this larger". Reference: Lane `ext/core/src/builtin_mcp.rs` (`get_context`, `get_design_spec`, `get_design_screenshot`, `apply_changes`). | This joins Design mode and the chat into one code to design to code loop. | M |
 | C-03 | Checkpoints for agent turns. Before the agent changes files, Meru saves a copy of each file. The user can undo all changes of one agent turn. Reference: Lane `ext/core/src/checkpoints.rs`. | The chat runs in "Full access" by default, so the user needs a safe way back. | M |
 | C-04 | Skill attachments. In the message box, `$` opens a filtered list of the `SKILL.md` files in the project and in the personal skill folders (`~/.agents/skills`, `~/.fdesign/skills`, and others). The selected skill goes with the message. Reference: Lane `components/ChatSkillPicker.tsx` and `ext/core/src/skills.rs`. | The user keeps many skills and wants to use them from the chat. | S |
