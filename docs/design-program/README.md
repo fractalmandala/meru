@@ -8,7 +8,7 @@ updated: 2026-12-23
 
 # Meru Design improvement program
 
-This program improves Meru in small sprints. A sprint is one backlog item, from spec to verified code. The Design side and agent chat keep priority. The program works on any part of Meru when the user asks. The Design side is these parts of the code:
+This program improves Meru in small sprints. A sprint is one backlog item, or a small set of items that the user groups into one sprint, from spec to verified code. A grouped sprint implements its items one after another, and has one verification and one live check. The Design side and agent chat keep priority. The program works on any part of Meru when the user asks. The Design side is these parts of the code:
 
 - `engine/`, the Node design engine.
 - `crates/meru-design`, the Rust client for the engine.

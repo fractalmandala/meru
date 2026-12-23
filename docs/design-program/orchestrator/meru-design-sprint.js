@@ -82,11 +82,12 @@ if (typeof before === 'string' && before.includes('NOT APPROVED')) {
   return { mode: 'run', sprint: NAME, status: 'not-approved', detail: before }
 }
 
-phase('Implement')
-await step(
-  `${COMMON}
+const WORK_ITEMS = Array.isArray(args.workItems) ? args.workItems : null
+const implementPrompt = (item) => `${COMMON}
 Starting state from housekeeping:
 ${before}
+
+${item ? `This sprint is grouped. Implement ONLY this item now: ${item.id} - ${item.note || 'see the spec'}. The other items come in later steps; do not implement them.` : 'Implement the whole spec.'}
 
 Task: implement the approved spec ${ROOT}/${SPEC}. Follow ${SKILLS.implementSpecs}:
 - Create the report at ${ROOT}/${REPORT} before you write code (frontmatter type: report, status: in-progress).
@@ -94,9 +95,23 @@ Task: implement the approved spec ${ROOT}/${SPEC}. Follow ${SKILLS.implementSpec
 - If the work shows that the approved behavior must change, update the spec and write the reason in the report. Do not stop to ask the user.
 - Run the checks for the areas you changed until they pass.
 - Fill in the "After Implementation" section of the report as the skill describes: files changed, what changed, which behavior items each change addresses, the expected outcome, and your evaluation.
-Do not commit. Return the list of changed files and the checks you ran with their pass counts.`,
-  { label: `implement-${args.sprint}`, phase: 'Implement', thread: 'implementer' }
-)
+Do not commit. Return the list of changed files and the checks you ran with their pass counts.`
+
+async function runImplementSteps() {
+  if (WORK_ITEMS) {
+    for (const item of WORK_ITEMS) {
+      phase('Implement')
+      await step(implementPrompt(item), { label: `implement-${args.sprint}-${item.id}`, phase: 'Implement', thread: 'implementer' })
+    }
+  } else {
+    phase('Implement')
+    await step(
+      implementPrompt(null),
+      { label: `implement-${args.sprint}`, phase: 'Implement', thread: 'implementer' }
+    )
+  }
+}
+await runImplementSteps()
 
 let verdict = null
 for (let round = 1; round <= MAX_FIX_ROUNDS; round++) {
