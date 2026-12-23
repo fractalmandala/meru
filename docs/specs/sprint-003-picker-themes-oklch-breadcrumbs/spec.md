@@ -3,9 +3,9 @@ title: Model picker, theme sets, OKLCH color boxes, and the breadcrumb bar
 type: spec
 sprint: "003"
 backlog: C-09, C-10, T-01, E-02, E-01
-status: verified
+status: done
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Model picker, theme sets, OKLCH color boxes, and the breadcrumb bar

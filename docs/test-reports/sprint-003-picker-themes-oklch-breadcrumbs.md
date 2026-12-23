@@ -3,9 +3,9 @@ title: Test report for the model picker, theme sets, OKLCH boxes, and breadcrumb
 type: test-report
 sprint: "003"
 backlog: C-09, C-10, T-01, E-02, E-01
-status: verified
+status: done
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Test report for the model picker, theme sets, OKLCH boxes, and breadcrumbs
@@ -453,3 +453,18 @@ The `target` folder grew from 7.9 GB to 8.6 GB in this round. This is larger tha
 ### Summary of round 3
 
 All suites passed. The results are the same as in rounds 1 and 2. The engine suite passed 13 of 13 steps. `winc-app` passed 638 library tests with 14 ignored. In `winc-app`, 33 chat tests, 13 theme tests, 6 breadcrumb tests, 2 color picker tests, 2 OKLCH tests, and 35 Design tests passed. R1 passed all its steps. `winc-editor` passed 256 tests with 3 ignored, with 3 color box tests and 7 OKLCH tests. `meru-design` passed 10 tests. Clippy passed for `winc-app` and `winc-editor`. The converter check, the run in a copy, the install, and the uninstall passed. No format count increased.
+
+## Live check L1
+
+Date: 2026-12-23 and 2026-12-24. The user ran the live check with the debug build at `/tmp/meru-live` (`meru` and `winc-pty`). The build is from commit `202c419`. The commits after it change only documents and the theme converter, so the build has the same Rust code as the sprint.
+
+Result: passed. Step by step:
+
+1. Breadcrumbs: the bar showed the path, and the segments opened the folder list and the outline: passed (E-01).
+2. OKLCH color boxes: the boxes showed for the percent form and the decimal form, and the picker kept the form: passed (E-02).
+3. Model picker: search, chips, two-line rows, favorites, and selection worked: passed (C-10). In the first run, the list did not scroll, up and down or sideways. The scroll could not be reproduced in a test app, and no code changed. On 2026-12-24 the user reported that the scroll works: passed (C-09).
+4. Thinking level: the user did not report this step separately.
+5. Themes: the Base16, Fracta, and Vecta themes showed in the theme list. The first install went to `~/Library/Application Support/winc/themes`, which Meru does not read. Commit `fb3d1c6` changed the converter to install into `~/Library/Application Support/meru/themes`. With the themes in that folder, the check passed (T-01).
+6. Chat with an `@` mention: the user did not report this step separately.
+
+The sprint is done.

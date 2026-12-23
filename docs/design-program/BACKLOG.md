@@ -3,7 +3,7 @@ title: Design backlog
 type: program
 status: in-progress
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Design backlog
@@ -34,19 +34,6 @@ The items are in order of priority. Each item must fit in one sprint. If an item
 | C-07 | Image and file attachments in the composer of the agent chat. | Follow-up from sprint 002. Today, a message is only text. | M |
 | C-08 | Mention list speed in large projects. The chat mention list uses its own extra paths in the shared Quick Open `FileIndex`, and it checks each folder at each change of the query. | Follow-up from sprint 002, revision 1. A chat query replaces the cached extra paths of the last Quick Open search, and a project with many folders can make the list slow. | S |
 | D-13 | Make step 4 of `nested-svelte.e2e.mjs` stable. The step waits 10 seconds for a non-empty `layers` message on `fracta`. | Found in sprint 002. The step failed one time in five runs, with a machine load of about 5. | S |
-| E-01 | Status: verified in sprint 003, live check pending. Breadcrumb bar in the editor. Under the tab header, the open file's path from the open folder to the file, with chevrons. A click or Command+click on a segment opens that folder's file list at that place, as VS Code does. | The user asked (2026-12-23). Today Meru shows the path only in the tab title. | M |
-| E-02 | Status: verified in sprint 003, live check pending. OKLCH color boxes. In JSON, CSS and Markdown files, a clickable color box next to `oklch(…)` codes, in percent form (`77.4% 0.15 57`) and decimal form (`0.77 0.15 57`), with alpha. The click cycle and the picker work as for hex and rgb. The OKLCH conversion code moves from the OKLCH Lab tool into `winc-editor`, so both use one copy. | The user asked (2026-12-23). The swatch code (`crates/winc-editor/src/document/swatches.rs`) knows hex, rgb and hsl only. | M |
-| T-01 | Status: verified in sprint 003, live check pending. Adopt the raw theme sets. Convert the 452 themes in `docs/themes-raw` (338 Base16, 38 Fracta, 76 Vecta) from the Fractalstyler format to Meru's theme format, and install them as Meru themes. A converter script maps each set's color roles onto Meru's theme schema (frame, card, popup, text, accent, git, diff, syntax). The converter is kept in the repository, and its output is checked. | The user asked (2026-12-23) and put the files in `docs/themes-raw`. | M |
-| C-09 | Status: verified in sprint 003, live check pending. Fix the scroll of the model list in the chat panel. The wheel does not scroll the model list popover. | Found in the sprint 002 live check. | S |
-| C-10 | Status: verified in sprint 003, live check pending. Richer filtered model picker, catalog style (user example, 2026-12-23). One popover above the composer, one flat list, no provider rail. The wheel scroll defect (C-09) is fixed in the same sprint, because both touch the same files.
-    - Search field at the top, across all providers.
-    - Filter chips under the search: "Favorites" first, then one chip per provider, each with the count. The chips scroll sideways.
-    - Rows have two lines: the model name (line 1) and gray metadata (line 2): the context window from `PiModel::context_label()`, and a small "reasoning" mark when `PiModel::reasoning` is true. A rounded tile on the left holds the first letter of the provider (Meru has no brand logos).
-    - A star on each row toggles a favorite and writes `favorite_models` in `pi-chat.json`. The active model row has a filled background and a check mark.
-    - Favorites show under a "FAVORITES" group header, above the other models.
-    - A footer row shows the total count, for example "92 models".
-    - The effort selector (thinking level) is not in the popover. It is a small "Low ▾" selector next to the model button in the chat footer, from the `ThinkingLevel` of `pi-chat.json`.
-    | Follow-up from the sprint 002 live check. The user gave two examples: a provider-rail settings panel (A) and a flat catalog (B). B fits Meru: the user picks among many models fast, and the popover stays anchored to the composer. | M |
 
 Lane (`/Users/amrit/projectguppy/lane-main`) is under the Apache 2.0 license. When a sprint takes code from Lane, it keeps the Lane license notice and adds a line to `NOTICE`.
 
@@ -62,6 +49,10 @@ These problems are outside the Design side. Sprints do not work on them unless t
 
 | ID | Item | Sprint |
 | --- | --- | --- |
+| C-09, C-10 | The model list scrolls, and the model picker is a catalog: search, provider chips with counts, two-line rows, favorites, and a thinking level selector in the chat footer. | 003 |
+| T-01 | The 452 raw themes (Base16, Fracta, Vecta) are converted to Meru themes by `scripts/themes/convert-raw-themes.mjs`, which installs them into `~/Library/Application Support/meru/themes`. | 003 |
+| E-02 | OKLCH color boxes in percent and decimal form, with one copy of the OKLCH code in `winc-editor`. | 003 |
+| E-01 | A breadcrumb bar under the tab header. A click on a folder opens its file list, and a click on the file name opens the outline. | 003 |
 | C-01 | Agent chat with `@` mentions and a model picker. The Agent tab runs the pi agent through `pi_chat_core` (now `crates/pi_chat_core`), with a whole-project `@` list, an access mode picker, and a model picker. | 002 (revision 1) |
 | None | Open nested Svelte and Vite projects (`fracta/ui`, `yuj/ui`) in Design, with `App.svelte` and any component. | Before the program |
 | D-01 | Follow the active file across nested projects. When the active `.svelte` tab belongs to a different Svelte project in the open folder, Design opens that project. | 001 |
