@@ -1068,6 +1068,7 @@ fn draw_tool_toggles(
     use crate::app::tools::ToolKind;
     let p = &*app.palette;
     let items = [
+        (StatusItem::Chat, ToolKind::Chat),
         (StatusItem::ProblemsToggle, ToolKind::Problems),
         (StatusItem::Fractalstyler, ToolKind::Fractalstyler),
         (StatusItem::Hungnotes, ToolKind::Hungnotes),
@@ -1090,6 +1091,7 @@ fn draw_tool_toggles(
             ToolKind::Hungnotes => icons::hungnotes_tool(frame, center, color, bar),
             ToolKind::Fractalstyler => icons::fractalstyler_tool(frame, center, color, bar),
             ToolKind::Problems => icons::problems_tool(frame, center, color, bar),
+            ToolKind::Chat => icons::chat_tool(frame, center, color, bar),
         }
         hits.push((pill, item));
     }

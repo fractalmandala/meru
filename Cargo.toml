@@ -29,6 +29,7 @@ winc-typeset = { path = "crates/winc-typeset" }
 winc-vim = { path = "crates/winc-vim" }
 winc-watch = { path = "crates/winc-watch" }
 meru-design = { path = "crates/meru-design" }
+pi_chat_core = { path = "crates/pi_chat_core" }
 
 # CPUI 的渲染层：文字整形、字形光栅化和 CPU 合成。
 cpui-render = "0.4.0"

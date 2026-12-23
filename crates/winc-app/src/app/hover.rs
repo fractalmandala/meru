@@ -191,6 +191,7 @@ impl Hover {
                         | StatusItem::Fractalstyler
                         | StatusItem::Problems
                         | StatusItem::ProblemsToggle
+                        | StatusItem::Chat
                         | StatusItem::GitPanel
                         | StatusItem::Remote
                         | StatusItem::Notices

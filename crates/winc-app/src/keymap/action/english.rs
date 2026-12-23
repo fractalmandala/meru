@@ -255,6 +255,7 @@ impl Action {
             ToggleHungnotes => "Toggle Hungnotes",
             ToggleFractalstyler => "Toggle Fractalstyler",
             ToggleProblems => "Toggle Problems",
+            ToggleChat => "Toggle Agent Chat",
             OklchLoadSelection => "OKLCH Lab: Load Color at Cursor",
             IncreaseFontSize => "Increase Font Size",
             DecreaseFontSize => "Decrease Font Size",

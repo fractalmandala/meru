@@ -2109,6 +2109,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pi_chat_core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pin-project"
 version = "1.1.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2550,6 +2558,8 @@ version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash 0.2.0",
+ "indexmap",
  "itoa",
  "memchr",
  "serde",
@@ -3363,6 +3373,7 @@ dependencies = [
  "notify",
  "objc2 0.6.5",
  "objc2-core-foundation",
+ "pi_chat_core",
  "png",
  "rfd",
  "ropey",

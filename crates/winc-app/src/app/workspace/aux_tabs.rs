@@ -45,6 +45,8 @@ pub(crate) enum AuxTab {
     Fractalstyler,
     /// 问题面板。
     Problems,
+    /// Agent 对话面板（pi）。
+    Chat,
 }
 
 impl App {
@@ -71,6 +73,7 @@ impl App {
             AuxTab::Hungnotes => self.tool_right(crate::app::tools::ToolKind::Hungnotes),
             AuxTab::Fractalstyler => self.tool_right(crate::app::tools::ToolKind::Fractalstyler),
             AuxTab::Problems => self.tool_right(crate::app::tools::ToolKind::Problems),
+            AuxTab::Chat => self.tool_right(crate::app::tools::ToolKind::Chat),
         }
     }
 
@@ -200,6 +203,7 @@ impl App {
             AuxTab::Hungnotes => self.show_tool_tab(crate::app::tools::ToolKind::Hungnotes),
             AuxTab::Fractalstyler => self.show_tool_tab(crate::app::tools::ToolKind::Fractalstyler),
             AuxTab::Problems => self.show_tool_tab(crate::app::tools::ToolKind::Problems),
+            AuxTab::Chat => self.show_tool_tab(crate::app::tools::ToolKind::Chat),
         }
     }
 
@@ -218,6 +222,7 @@ impl App {
                 self.close_tool_tab(crate::app::tools::ToolKind::Fractalstyler);
             }
             AuxTab::Problems => self.close_tool_tab(crate::app::tools::ToolKind::Problems),
+            AuxTab::Chat => self.close_tool_tab(crate::app::tools::ToolKind::Chat),
         }
     }
 
@@ -272,7 +277,11 @@ impl App {
                 sides.retain(|(t, _)| *t != result);
                 sides.push((result, right));
             }
-            AuxTab::OklchLab | AuxTab::Hungnotes | AuxTab::Fractalstyler | AuxTab::Problems => {
+            AuxTab::OklchLab
+            | AuxTab::Hungnotes
+            | AuxTab::Fractalstyler
+            | AuxTab::Problems
+            | AuxTab::Chat => {
                 if let Some(kind) = crate::app::tools::ToolKind::from_aux_tab(tab) {
                     self.tools.dock_mut(kind).right = right;
                     self.update_state(move |state| {

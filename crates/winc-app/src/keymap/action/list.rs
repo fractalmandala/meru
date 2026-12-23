@@ -256,6 +256,7 @@ pub const ACTIONS: &[Action] = {
         ToggleHungnotes,
         ToggleFractalstyler,
         ToggleProblems,
+        ToggleChat,
         OklchLoadSelection,
         IncreaseFontSize,
         DecreaseFontSize,

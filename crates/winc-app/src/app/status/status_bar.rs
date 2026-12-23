@@ -46,6 +46,8 @@ pub enum StatusItem {
     Fractalstyler,
     /// 底部/右侧问题面板开关。
     ProblemsToggle,
+    /// Agent 对话面板开关。
+    Chat,
     /// Git 面板的开关（日志在 Git 面板中时在终端开关左边）。
     GitPanel,
     /// 连接远端主机的按钮（远程模块开着时在终端开关左边）：点击打开主机面板，打开着远端目录时
@@ -94,6 +96,9 @@ impl App {
         }
         if matches!(item, StatusItem::Problems | StatusItem::ProblemsToggle) {
             return self.toggle_tool_tab(crate::app::tools::ToolKind::Problems);
+        }
+        if item == StatusItem::Chat {
+            return self.toggle_tool_tab(crate::app::tools::ToolKind::Chat);
         }
         if item == StatusItem::GitPanel {
             return self.click_git_panel_button();
@@ -157,6 +162,7 @@ impl App {
                 | StatusItem::Fractalstyler
                 | StatusItem::Problems
                 | StatusItem::ProblemsToggle
+                | StatusItem::Chat
                 | StatusItem::GitPanel
                 | StatusItem::Remote
                 | StatusItem::Notices

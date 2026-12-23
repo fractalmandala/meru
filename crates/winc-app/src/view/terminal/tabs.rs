@@ -100,6 +100,7 @@ pub(super) fn aux_label(app: &App, tab: AuxTab) -> std::borrow::Cow<'static, str
         AuxTab::OklchLab => Cow::Borrowed("OKLCH Lab"),
         AuxTab::Hungnotes => Cow::Borrowed("Hungnotes"),
         AuxTab::Fractalstyler => Cow::Borrowed("Fractalstyler"),
+        AuxTab::Chat => Cow::Borrowed("Agent"),
         AuxTab::Problems => {
             let count = app.problems_total_count();
             if count > 0 {

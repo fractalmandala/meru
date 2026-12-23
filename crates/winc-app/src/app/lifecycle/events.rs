@@ -997,6 +997,7 @@ impl App {
             UserEvent::GifReady => {}
             UserEvent::Terminal => self.poll_terminal(),
             UserEvent::Design(event) => self.handle_design_event(event),
+            UserEvent::Chat(event) => self.handle_chat_event(event),
         }
     }
 

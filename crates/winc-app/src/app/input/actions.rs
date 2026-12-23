@@ -753,6 +753,7 @@ impl App {
                 self.toggle_tool_tab(crate::app::tools::ToolKind::Fractalstyler);
             }
             ToggleProblems => self.toggle_tool_tab(crate::app::tools::ToolKind::Problems),
+            ToggleChat => self.toggle_tool_tab(crate::app::tools::ToolKind::Chat),
             OklchLoadSelection => self.oklch_load_selection(),
             ToggleTerminal => self.toggle_terminal(),
             ToggleTerminalPanel => self.click_terminal_button(),

@@ -25,6 +25,7 @@ winc-pty.workspace = true
 winc-i18n.workspace = true
 winc-version.workspace = true
 meru-design.workspace = true
+pi_chat_core.workspace = true
 serde_json.workspace = true
 winit.workspace = true
 ropey.workspace = true

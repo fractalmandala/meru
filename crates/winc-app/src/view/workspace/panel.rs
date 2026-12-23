@@ -958,6 +958,13 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
             Some((rect, with_key(t!("cmd-toggle-problems"), Some(Action::ToggleProblems))))
         }
+        Hover::Status(item @ crate::app::StatusItem::Chat) => {
+            let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
+            Some((
+                rect,
+                with_key(t!("cmd-toggle-chat"), Some(Action::ToggleChat)),
+            ))
+        }
         Hover::Status(item @ crate::app::StatusItem::GitPanel) => {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
             let label = if app.git_panel_shown() {

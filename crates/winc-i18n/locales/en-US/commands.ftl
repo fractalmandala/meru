@@ -533,4 +533,5 @@ cmd-toggle-oklch-lab = Toggle OKLCH Lab
 cmd-toggle-hungnotes = Toggle Hungnotes
 cmd-toggle-fractalstyler = Toggle Fractalstyler
 cmd-toggle-problems = Toggle Problems
+cmd-toggle-chat = Toggle Agent Chat
 cmd-oklch-load-selection = OKLCH Lab: Load Color at Cursor

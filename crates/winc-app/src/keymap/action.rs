@@ -343,6 +343,8 @@ pub enum Action {
     ToggleFractalstyler,
     /// 打开或关闭问题面板。
     ToggleProblems,
+    /// 打开或关闭 Agent 对话面板。
+    ToggleChat,
     /// 从当前编辑器选区或光标处读取颜色到 OKLCH Lab。
     OklchLoadSelection,
     IncreaseFontSize,

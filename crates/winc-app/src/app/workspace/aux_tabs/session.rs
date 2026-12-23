@@ -49,9 +49,11 @@ impl App {
             let shown = self.active_aux_tab_in(dock).and_then(|tab| match tab {
                 AuxTab::Outline => Some(AuxKind::Outline),
                 AuxTab::Result(tab) => self.saved_result_kind(tab),
-                AuxTab::OklchLab | AuxTab::Hungnotes | AuxTab::Fractalstyler | AuxTab::Problems => {
-                    None
-                }
+                AuxTab::OklchLab
+                | AuxTab::Hungnotes
+                | AuxTab::Fractalstyler
+                | AuxTab::Problems
+                | AuxTab::Chat => None,
             });
             AuxPanel {
                 open: state.open,
@@ -116,7 +118,8 @@ impl App {
                     AuxTab::OklchLab
                     | AuxTab::Hungnotes
                     | AuxTab::Fractalstyler
-                    | AuxTab::Problems => None,
+                    | AuxTab::Problems
+                    | AuxTab::Chat => None,
                 };
                 kind.is_some() && kind == panel.shown
             });

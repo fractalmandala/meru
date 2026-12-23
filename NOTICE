@@ -116,3 +116,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+pi_chat_core
+
+The crate in crates/pi_chat_core comes from the pi-chat module
+(modules/pi-chat/crates/pi_chat_core in the fractaldesign workspace), with its
+bundled pi extensions. It is licensed under the MIT License.

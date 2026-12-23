@@ -480,6 +480,9 @@ impl App {
             Some(crate::app::AuxTab::Problems) => {
                 self.set_focus(crate::app::tools::ToolKind::Problems.default_focus());
             }
+            Some(crate::app::AuxTab::Chat) => {
+                self.set_focus(crate::app::tools::ToolKind::Chat.default_focus());
+            }
             None => self.focus_terminal_dock(dock),
         }
     }

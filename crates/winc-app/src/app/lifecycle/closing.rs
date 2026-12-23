@@ -560,6 +560,7 @@ impl App {
         }
         self.stop_plugin_update_all();
         self.stop_all_plugin_runs();
+        self.tools.chat.reset();
         if self
             .overlays
             .form_dialog

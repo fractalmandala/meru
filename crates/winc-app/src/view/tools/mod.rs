@@ -1,6 +1,7 @@
 //! Native `cpui_render` views for the built-in right-side panel tools:
 //! OKLCH Lab, Hungnotes, and Fractalstyler.
 
+mod chat;
 mod fractalstyler;
 mod hungnotes;
 mod oklch_lab;
@@ -33,6 +34,7 @@ pub(in crate::view) fn draw_tools(app: &mut App, frame: &mut Frame<'_>) {
             ToolKind::Hungnotes => hungnotes::draw_hungnotes(app, frame, area),
             ToolKind::Fractalstyler => fractalstyler::draw_fractalstyler(app, frame, area),
             ToolKind::Problems => problems::draw_problems(app, frame, area),
+            ToolKind::Chat => chat::draw_chat(app, frame, area),
         });
     }
 }
@@ -170,6 +172,8 @@ pub(super) enum CodeHighlight {
     Markdown,
     /// Sass / SCSS / CSS (Fractalstyler).
     Sass,
+    /// Plain text (Agent chat composer).
+    Plain,
 }
 
 /// Draw a scrollable, line-wrapped, syntax-tinted multiline [`TextField`] with optional line numbers,
@@ -528,6 +532,7 @@ fn draw_highlighted_segment(
     };
     let trimmed = expanded.trim_start();
     let color = match mode {
+        CodeHighlight::Plain => p.text,
         CodeHighlight::Markdown => {
             if trimmed.starts_with('#') {
                 p.accent

@@ -512,4 +512,5 @@ cmd-toggle-oklch-lab = 切換 OKLCH Lab 面板
 cmd-toggle-hungnotes = 切換 Hungnotes 便籤面板
 cmd-toggle-fractalstyler = 切換 Fractalstyler 樣式面板
 cmd-toggle-problems = 切換問題面板
+cmd-toggle-chat = 切換 Agent 對話面板
 cmd-oklch-load-selection = OKLCH Lab：讀取游標處的顏色

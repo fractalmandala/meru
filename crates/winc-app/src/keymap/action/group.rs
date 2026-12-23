@@ -233,6 +233,7 @@ impl Action {
             | ToggleHungnotes
             | ToggleFractalstyler
             | ToggleProblems
+            | ToggleChat
             | OklchLoadSelection
             | IncreaseFontSize
             | DecreaseFontSize

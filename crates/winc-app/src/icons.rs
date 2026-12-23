@@ -993,6 +993,20 @@ pub fn fractalstyler_tool(frame: &mut Frame<'_>, (cx, cy): (f32, f32), color: Co
     frame.stroke(&strokes, STROKE, color, clip);
 }
 
+/// Agent 对话面板状态栏图标：对话气泡。
+pub fn chat_tool(frame: &mut Frame<'_>, (cx, cy): (f32, f32), color: Color, clip: Rect) {
+    let strokes = [
+        Stroke::Line(cx - 5.0, cy - 4.5, cx + 5.0, cy - 4.5),
+        Stroke::Line(cx + 5.0, cy - 4.5, cx + 5.0, cy + 2.5),
+        Stroke::Line(cx + 5.0, cy + 2.5, cx - 1.0, cy + 2.5),
+        Stroke::Line(cx - 1.0, cy + 2.5, cx - 3.5, cy + 5.2),
+        Stroke::Line(cx - 3.5, cy + 5.2, cx - 3.5, cy + 2.5),
+        Stroke::Line(cx - 3.5, cy + 2.5, cx - 5.0, cy + 2.5),
+        Stroke::Line(cx - 5.0, cy + 2.5, cx - 5.0, cy - 4.5),
+    ];
+    frame.stroke(&strokes, STROKE, color, clip);
+}
+
 /// Problems 面板状态栏图标：三角形感叹号。
 pub fn problems_tool(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect) {
     warning(frame, center, color, clip);

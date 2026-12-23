@@ -1,8 +1,9 @@
-//! Built-in right-side panel tools: OKLCH Lab, Hungnotes, and Fractalstyler.
+//! Built-in right-side panel tools: OKLCH Lab, Hungnotes, Fractalstyler, Problems, and Agent chat.
 //!
 //! Each tool docks into Winc's auxiliary panel system (`AuxTab`), defaulting to the right side
 //! panel and toggleable via status-bar buttons, Command Palette actions, or the panel tab strip.
 
+pub mod chat;
 pub mod fractalstyler;
 pub mod hungnotes;
 pub mod oklch_lab;
@@ -15,6 +16,7 @@ use cpui_render::Rect;
 use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 
+use self::chat::ChatState;
 use self::fractalstyler::FractalstylerState;
 use self::hungnotes::HungnotesState;
 use self::oklch_lab::OklchLabState;
@@ -34,15 +36,18 @@ pub enum ToolKind {
     Fractalstyler,
     /// Dockable live workspace Problems panel.
     Problems,
+    /// Agent chat with the pi coding agent.
+    Chat,
 }
 
 impl ToolKind {
-    /// All four built-in tools in display order.
-    pub const ALL: [Self; 4] = [
+    /// All built-in tools in display order.
+    pub const ALL: [Self; 5] = [
         Self::OklchLab,
         Self::Hungnotes,
         Self::Fractalstyler,
         Self::Problems,
+        Self::Chat,
     ];
 
     /// Corresponding [`AuxTab`] variant.
@@ -52,6 +57,7 @@ impl ToolKind {
             Self::Hungnotes => AuxTab::Hungnotes,
             Self::Fractalstyler => AuxTab::Fractalstyler,
             Self::Problems => AuxTab::Problems,
+            Self::Chat => AuxTab::Chat,
         }
     }
 
@@ -62,6 +68,7 @@ impl ToolKind {
             Self::Hungnotes => Focus::Tool(ToolFocus::HungnotesBody),
             Self::Fractalstyler => Focus::Tool(ToolFocus::FractalstylerBody),
             Self::Problems => Focus::Tool(ToolFocus::ProblemsPanel),
+            Self::Chat => Focus::Tool(ToolFocus::ChatComposer),
         }
     }
 
@@ -72,6 +79,7 @@ impl ToolKind {
             Self::Hungnotes => "hungnotes",
             Self::Fractalstyler => "fractalstyler",
             Self::Problems => "problems",
+            Self::Chat => "chat",
         }
     }
 
@@ -82,6 +90,7 @@ impl ToolKind {
             "hungnotes" => Some(Self::Hungnotes),
             "fractalstyler" => Some(Self::Fractalstyler),
             "problems" => Some(Self::Problems),
+            "chat" => Some(Self::Chat),
             _ => None,
         }
     }
@@ -93,6 +102,7 @@ impl ToolKind {
             AuxTab::Hungnotes => Some(Self::Hungnotes),
             AuxTab::Fractalstyler => Some(Self::Fractalstyler),
             AuxTab::Problems => Some(Self::Problems),
+            AuxTab::Chat => Some(Self::Chat),
             AuxTab::Outline | AuxTab::Result(_) => None,
         }
     }
@@ -143,6 +153,8 @@ pub enum ToolFocus {
     FractalstylerBody,
     /// Problems panel list/header focused (non-text interactive surface).
     ProblemsPanel,
+    /// Agent chat message box.
+    ChatComposer,
 }
 
 impl ToolFocus {
@@ -155,6 +167,7 @@ impl ToolFocus {
             | Self::FractalstylerNewFile
             | Self::FractalstylerBody => ToolKind::Fractalstyler,
             Self::ProblemsPanel => ToolKind::Problems,
+            Self::ChatComposer => ToolKind::Chat,
         }
     }
 }
@@ -255,6 +268,27 @@ pub enum ToolHit {
     ProblemsFilterInfo,
     /// Virtualized row in the Problems list (file header or diagnostic item).
     ProblemsRow(usize),
+
+    /// Background of the Agent chat panel.
+    ChatPanel,
+    /// Agent chat "New" session button.
+    ChatNew,
+    /// Agent chat "Stop" button.
+    ChatStop,
+    /// Agent chat "Restart" button.
+    ChatRestart,
+    /// Agent chat access mode picker button.
+    ChatAccess,
+    /// Agent chat access mode picker row (index into `AccessMode::ALL`).
+    ChatAccessRow(usize),
+    /// Agent chat dialog button at index.
+    ChatDialogButton(usize),
+    /// Agent chat mention list row (index into the matches).
+    ChatMentionRow(usize),
+    /// Agent chat transcript.
+    ChatTranscript,
+    /// Agent chat message box.
+    ChatComposer,
 }
 
 impl ToolHit {
@@ -269,6 +303,7 @@ impl ToolHit {
                 | Self::FractalSearchField
                 | Self::FractalNewFileField
                 | Self::FractalBodyField
+                | Self::ChatComposer
         )
     }
 
@@ -280,6 +315,8 @@ impl ToolHit {
                 | Self::HungnotesPanel
                 | Self::FractalPanel
                 | Self::ProblemsPanel
+                | Self::ChatPanel
+                | Self::ChatTranscript
                 | Self::OklchSlider(_)
                 | Self::OklchGraph(_)
                 | Self::OklchCloud
@@ -311,6 +348,8 @@ pub struct ToolsState {
     pub fractalstyler_dock: ToolDock,
     /// Dock state for Problems (defaults to bottom panel: `right: false`).
     pub problems_dock: ToolDock,
+    /// Dock state for Agent chat.
+    pub chat_dock: ToolDock,
     /// Other pinned aux tabs (Outline / Search / Bookmarks) in the current session.
     pub pinned_aux: Vec<AuxTab>,
     /// OKLCH Lab state.
@@ -321,6 +360,8 @@ pub struct ToolsState {
     pub fractalstyler: FractalstylerState,
     /// Problems panel state.
     pub problems: ProblemsState,
+    /// Agent chat state.
+    pub chat: ChatState,
 }
 
 impl Default for ToolsState {
@@ -333,11 +374,13 @@ impl Default for ToolsState {
                 right: false,
                 ..ToolDock::default()
             },
+            chat_dock: ToolDock::default(),
             pinned_aux: Vec::new(),
             oklch: OklchLabState::default(),
             hungnotes: HungnotesState::default(),
             fractalstyler: FractalstylerState::default(),
             problems: ProblemsState::default(),
+            chat: ChatState::default(),
         }
     }
 }
@@ -350,6 +393,7 @@ impl ToolsState {
             ToolKind::Hungnotes => self.hungnotes_dock,
             ToolKind::Fractalstyler => self.fractalstyler_dock,
             ToolKind::Problems => self.problems_dock,
+            ToolKind::Chat => self.chat_dock,
         }
     }
 
@@ -360,6 +404,7 @@ impl ToolsState {
             ToolKind::Hungnotes => &mut self.hungnotes_dock,
             ToolKind::Fractalstyler => &mut self.fractalstyler_dock,
             ToolKind::Problems => &mut self.problems_dock,
+            ToolKind::Chat => &mut self.chat_dock,
         }
     }
 }
@@ -416,6 +461,10 @@ impl App {
                 self.tools.fractalstyler.ensure_initialized(root.as_deref());
             }
             ToolKind::Problems => self.refresh_problems(),
+            ToolKind::Chat => {
+                self.chat_load_access_mode();
+                self.ensure_chat();
+            }
         }
     }
 
@@ -515,7 +564,7 @@ impl App {
         match kind {
             ToolKind::Hungnotes => self.tools.hungnotes.flush_save(),
             ToolKind::Fractalstyler => self.tools.fractalstyler.flush_save(),
-            ToolKind::OklchLab | ToolKind::Problems => {}
+            ToolKind::OklchLab | ToolKind::Problems | ToolKind::Chat => {}
         }
         let dock = self.aux_tab_dock(kind.aux_tab());
         let was_shown = self.tool_tab_shown(kind);
@@ -573,6 +622,7 @@ impl App {
                 bump(due);
             }
         }
+        self.chat_tick();
         if let Some((_, at)) = self.tools.oklch.copied {
             let clear_at = at + Duration::from_millis(900);
             if now >= clear_at {
@@ -589,6 +639,7 @@ impl App {
     pub(in crate::app) fn tool_focused_field(&mut self, tf: ToolFocus) -> Option<&mut TextField> {
         match tf {
             ToolFocus::OklchPanel | ToolFocus::ProblemsPanel => None,
+            ToolFocus::ChatComposer => Some(&mut self.tools.chat.composer),
             ToolFocus::OklchFormat(i) => self.tools.oklch.format_fields.get_mut(i),
             ToolFocus::OklchChannel(i) => self.tools.oklch.channel_fields.get_mut(i),
             ToolFocus::HungnotesTitle => Some(&mut self.tools.hungnotes.title),
@@ -612,6 +663,7 @@ impl App {
             }
             ToolFocus::FractalstylerNewFile => {}
             ToolFocus::FractalstylerBody => self.tools.fractalstyler.mark_dirty(),
+            ToolFocus::ChatComposer => self.chat_composer_changed(),
         }
     }
 
@@ -634,6 +686,7 @@ impl App {
                     ToolKind::Hungnotes => ToolHit::HungnotesPanel,
                     ToolKind::Fractalstyler => ToolHit::FractalPanel,
                     ToolKind::Problems => ToolHit::ProblemsPanel,
+                    ToolKind::Chat => ToolHit::ChatPanel,
                 });
             }
         }
@@ -682,6 +735,23 @@ impl App {
                 };
                 s.max_scroll = max_scroll;
                 s.scroll = (s.scroll + dy).clamp(0.0, max_scroll);
+            }
+            ToolKind::Chat => {
+                let (x, y) = self.pointer.mouse;
+                let s = &mut self.tools.chat;
+                if s.composer_rect.contains(x, y) {
+                    s.composer.view.scroll = (s.composer.view.scroll + dy).max(0.0);
+                } else if let Some(m) = s
+                    .mention
+                    .as_mut()
+                    .filter(|_| s.mention_rect.is_some_and(|r| r.contains(x, y)))
+                {
+                    let max_first = m.matches.len().saturating_sub(chat::MENTION_VISIBLE);
+                    let step = if dy > 0.0 { 1 } else { -1 };
+                    m.first = m.first.saturating_add_signed(step).min(max_first);
+                } else {
+                    s.scroll_by(dy);
+                }
             }
         }
         self.request_redraw();
@@ -738,6 +808,17 @@ impl App {
             | ToolHit::ProblemsFilterWarnings
             | ToolHit::ProblemsFilterInfo
             | ToolHit::ProblemsRow(_) => self.press_problems_hit(hit),
+
+            ToolHit::ChatPanel
+            | ToolHit::ChatNew
+            | ToolHit::ChatStop
+            | ToolHit::ChatRestart
+            | ToolHit::ChatAccess
+            | ToolHit::ChatAccessRow(_)
+            | ToolHit::ChatDialogButton(_)
+            | ToolHit::ChatMentionRow(_)
+            | ToolHit::ChatTranscript
+            | ToolHit::ChatComposer => self.press_chat_hit(hit, x, y, clicks),
         }
     }
 
@@ -763,6 +844,9 @@ impl App {
         if !self.on_key_tool_key(tf, &event.logical_key, base, cmd) {
             self.on_key_field(event, base, cmd);
         }
+        if tf == ToolFocus::ChatComposer {
+            self.chat_sync_mention();
+        }
     }
 
     /// Handle non-field and tool-specific shortcuts when `self.focus` is `Focus::Tool(tf)`.
@@ -786,7 +870,7 @@ impl App {
                     self.tools.fractalstyler.flush_save();
                     self.flash("Fractalstyler: saved");
                 }
-                ToolKind::OklchLab | ToolKind::Problems => {}
+                ToolKind::OklchLab | ToolKind::Problems | ToolKind::Chat => {}
             }
             self.request_redraw();
             return true;
@@ -817,6 +901,7 @@ impl App {
                 }
                 self.on_key_problems(key);
             }
+            ToolFocus::ChatComposer => handled = self.on_key_chat(key, cmd),
             ToolFocus::OklchFormat(_) | ToolFocus::OklchChannel(_) => match key {
                 Key::Named(NamedKey::Enter | NamedKey::Escape) => {
                     self.oklch_normalize_fields();
@@ -991,6 +1076,10 @@ impl App {
             ToolHit::ProblemsFilterErrors => "Toggle error diagnostics",
             ToolHit::ProblemsFilterWarnings => "Toggle warning diagnostics",
             ToolHit::ProblemsFilterInfo => "Toggle info and hint diagnostics",
+            ToolHit::ChatNew => "Start a new pi session",
+            ToolHit::ChatStop => "Stop the agent (Escape)",
+            ToolHit::ChatRestart => "Start pi again",
+            ToolHit::ChatAccess => "Access mode",
             _ => return None,
         };
         Some((rect, label.to_owned()))
