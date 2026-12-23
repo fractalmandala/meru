@@ -3,7 +3,7 @@ title: Test report for agent chat with @ mentions
 type: test-report
 sprint: "002"
 backlog: C-01
-status: verified
+status: done
 created: 2026-12-23
 updated: 2026-12-23
 ---
@@ -417,3 +417,21 @@ The test agent made a temporary Git worktree at `/tmp/meru-fmt-head-rev1r1` at `
 ### Summary of round 1 of revision 1
 
 All suites passed with no failures. The engine suite passed 13 of 13 steps. The Rust suites passed: 21 chat tests (1 ignored), R1 with steps 1, 1b, and 2 to 7, 14 tool tests, 9 problems tests, 35 Design tests, 621 library tests of `winc-app` (14 ignored), 10 `meru-design` tests, 2 `winc-i18n` tests, and 22 `pi_chat_core` tests. Clippy passed for `winc-app`, and no format count increased.
+
+## Live check L1 (revision 1)
+
+Date: 2026-12-23. The user ran the live check with the debug build at `/tmp/meru-live` (meru and winc-pty), the real pi configuration, and the model `anthropic / claude-opus-5-5`.
+
+Result: all steps passed. Step by step:
+
+1. Open `ui/src/App.svelte` and one more file: passed.
+2. Agent tab opened, status changed from "Starting pi…" to "Ready": passed.
+3. `@packa` listed `ui/package.json` with no tab open, and `@App` listed the open `ui/src/App.svelte` first. Enter put `@ui/src/App.svelte ` into the message box: passed (B32, B34, B36).
+4. Model picker: opened on the default model, selecting `anthropic / claude-opus-5-5` worked: passed (B8b). One defect found: the model list does not scroll with the wheel. Recorded as backlog item C-08.
+5. The message with `@ui/src/App.svelte` answered about the real component: passed (B12, B17, B18, B41).
+6. Access mode picker showed the three modes with "Full access" checked. "Supervised" was selected, the file request was denied, and `meru-live-check.txt` was not created. Back to "Full access": passed (B8a, B23).
+7. Escape stopped the `sleep 30` turn, New cleared the transcript: passed (B15, B16).
+8. Design mode kept the Agent tab and its transcript: passed (B3).
+9. Window closed, `pgrep -fl "pi --mode rpc"` printed nothing: passed (B28).
+
+The sprint is done.
