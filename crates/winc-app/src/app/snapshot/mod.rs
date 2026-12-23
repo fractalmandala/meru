@@ -33,6 +33,7 @@ mod problems;
 mod remote;
 mod selected;
 mod settings;
+mod side_panels;
 mod table;
 #[cfg(unix)]
 mod terminal;

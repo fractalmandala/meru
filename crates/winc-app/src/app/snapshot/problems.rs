@@ -55,19 +55,18 @@ fn dock_defaults_move_pin_and_restore_without_overlap_bf001() {
     assert!(!app.aux_tab_right(AuxTab::Problems));
     assert!(app.tool_tab_shown(ToolKind::Problems));
 
-    // Pinning persists "problems" to state.pinned_tools.
+    // Sprint 004: tool tabs are fixed tabs. They cannot be pinned, an old `pinnedTools` list is
+    // ignored, and both tabs are always in their panels.
     app.set_aux_tab_pinned(AuxTab::Problems, true);
-    app.set_aux_tab_pinned(AuxTab::OklchLab, true);
-    assert!(app.state.pinned_tools.contains(&"problems".to_owned()));
-    assert!(app.state.pinned_tools.contains(&"oklch".to_owned()));
-
-    // restore_pinned_tools() restores BOTH docks (Bottom Problems + Right OKLCH Lab).
+    assert!(!app.is_aux_tab_pinned(AuxTab::Problems));
+    assert!(app.state.pinned_tools.is_empty());
+    app.state.pinned_tools = vec!["problems".to_owned(), "oklch".to_owned()];
     app.tools = crate::app::tools::ToolsState::default();
     app.restore_pinned_tools();
     assert!(app.tool_open(ToolKind::Problems));
     assert!(app.tool_open(ToolKind::OklchLab));
-    assert!(app.tools.dock(ToolKind::Problems).in_panel);
-    assert!(app.tools.dock(ToolKind::OklchLab).in_panel);
+    assert!(!app.tools.dock(ToolKind::Problems).in_panel);
+    assert!(!app.tools.dock(ToolKind::OklchLab).in_panel);
 
     // BF-001: restore_aux_session() hides Problems before activating Outline in Bottom dock.
     app.config.outline_position = Some(winc_config::OutlinePosition::Bottom);
@@ -300,7 +299,8 @@ fn status_bar_problems_toggle_lsp_menu_and_scroll_hit_bf003_bf006() {
     app.plugin_diagnostics_changed();
     paint(&mut app);
 
-    // BF-003: StatusItem::Problems and StatusItem::ProblemsToggle exist in status hits.
+    // BF-003: the problem count is in the status bar. Sprint 004 removed the separate Problems
+    // button: Problems is a fixed tab in the bottom panel.
     let problems_rect = app
         .hits
         .status
@@ -308,14 +308,6 @@ fn status_bar_problems_toggle_lsp_menu_and_scroll_hit_bf003_bf006() {
         .find(|(_, item)| *item == StatusItem::Problems)
         .expect("StatusItem::Problems in status hits")
         .0;
-    let toggle_rect = app
-        .hits
-        .status
-        .iter()
-        .find(|(_, item)| *item == StatusItem::ProblemsToggle)
-        .expect("StatusItem::ProblemsToggle in status hits")
-        .0;
-    assert_ne!(problems_rect, toggle_rect);
 
     // Clicking StatusItem::Problems opens & focuses the Problems panel.
     assert!(!app.tool_tab_shown(ToolKind::Problems));

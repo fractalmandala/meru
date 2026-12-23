@@ -498,7 +498,6 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
     }
 
     draw_other_terminal_toggle(app, frame, bar, &mut right, &mut status_hits);
-    draw_tool_toggles(app, frame, bar, &mut right, &mut status_hits);
     draw_git_panel_toggle(app, frame, bar, &mut right, &mut status_hits);
 
     // 远程模块开着时终端开关左边是连接远端主机的按钮：点击打开主机面板。打开的目录在远端
@@ -1082,47 +1081,6 @@ fn draw_other_terminal_toggle(
     let side = app.dock_right(Dock::Other);
     icons::panel(frame, center, side, color.alpha(opacity), bar);
     if enabled {
-        hits.push((pill, item));
-    }
-}
-
-/// Draw status-bar quick toggles for the built-in right-side panel tools
-/// (Fractalstyler, Hungnotes, OKLCH Lab).
-fn draw_tool_toggles(
-    app: &App,
-    frame: &mut Frame<'_>,
-    bar: Rect,
-    right: &mut f32,
-    hits: &mut Vec<(Rect, StatusItem)>,
-) {
-    use crate::app::tools::ToolKind;
-    let p = &*app.palette;
-    let items = [
-        (StatusItem::Chat, ToolKind::Chat),
-        (StatusItem::ProblemsToggle, ToolKind::Problems),
-        (StatusItem::Fractalstyler, ToolKind::Fractalstyler),
-        (StatusItem::Hungnotes, ToolKind::Hungnotes),
-        (StatusItem::OklchLab, ToolKind::OklchLab),
-    ];
-    for (item, kind) in items {
-        let (pill, center) = icon_slot(bar, right, HISTORY_INK, 1.0);
-        let active = app.tool_tab_shown(kind);
-        let hovered = app.pointer.hover == Hover::Status(item);
-        draw_button(frame, p, pill, bar, hovered, active);
-        let color = if active {
-            p.accent
-        } else if hovered {
-            p.text
-        } else {
-            p.text_muted
-        };
-        match kind {
-            ToolKind::OklchLab => icons::oklch_tool(frame, center, color, bar),
-            ToolKind::Hungnotes => icons::hungnotes_tool(frame, center, color, bar),
-            ToolKind::Fractalstyler => icons::fractalstyler_tool(frame, center, color, bar),
-            ToolKind::Problems => icons::problems_tool(frame, center, color, bar),
-            ToolKind::Chat => icons::chat_tool(frame, center, color, bar),
-        }
         hits.push((pill, item));
     }
 }

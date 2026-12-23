@@ -79,19 +79,11 @@ fn chat_tool_toggles_from_action_status_and_tab() {
     app.run_action(Action::ToggleChat);
     assert!(!app.tool_tab_shown(ToolKind::Chat));
 
-    // Status-bar button.
-    paint(&mut app);
-    let rect = app
-        .hits
-        .status
-        .iter()
-        .find(|(_, item)| *item == StatusItem::Chat)
-        .expect("the Agent button is in the status bar")
-        .0;
-    click(&mut app, center_of(rect));
+    // The status bar has no Agent button (sprint 004): the Agent tab is a fixed tab in the
+    // right panel, and ⌘⌥B shows it.
+    app.run_action(Action::ToggleRightPanel);
     assert!(app.tool_tab_shown(ToolKind::Chat));
-    paint(&mut app);
-    click(&mut app, center_of(rect));
+    app.run_action(Action::ToggleRightPanel);
     assert!(!app.tool_tab_shown(ToolKind::Chat));
 
     // Panel tab strip.
@@ -101,8 +93,13 @@ fn chat_tool_toggles_from_action_status_and_tab() {
         app.aux_tabs_in(app.aux_tab_dock(AuxTab::Chat))
             .contains(&AuxTab::Chat)
     );
+    // The Agent tab is a fixed tab (sprint 004): a close does not remove it.
     app.close_aux_tab(AuxTab::Chat);
-    assert!(!app.tool_open(ToolKind::Chat));
+    assert!(app.tool_open(ToolKind::Chat));
+    assert!(
+        app.aux_tabs_in(app.aux_tab_dock(AuxTab::Chat))
+            .contains(&AuxTab::Chat)
+    );
 
     // The action is in the list, with its English title and no default key.
     assert!(crate::keymap::ACTIONS.contains(&Action::ToggleChat));
@@ -137,12 +134,13 @@ fn chat_tool_focus_move_and_pin() {
     app.move_aux_tab(AuxTab::Chat, true);
     assert!(app.aux_tab_right(AuxTab::Chat));
 
+    // The Agent tab is a fixed tab (sprint 004): it cannot be pinned, and it is always there.
     app.set_aux_tab_pinned(AuxTab::Chat, true);
-    assert!(app.state.pinned_tools.contains(&"chat".to_owned()));
+    assert!(!app.is_aux_tab_pinned(AuxTab::Chat));
+    assert!(app.state.pinned_tools.is_empty());
     app.tools = ToolsState::default();
     app.restore_pinned_tools();
     assert!(app.tool_open(ToolKind::Chat));
-    assert!(app.tools.dock(ToolKind::Chat).pinned);
 
     // B3: a change to Design mode keeps the panel and its state.
     app.show_tool_tab(ToolKind::Chat);
@@ -194,8 +192,13 @@ fn chat_close_keeps_state() {
     app.show_tool_tab(ToolKind::Chat);
     let chat = start_missing_pi(&mut app, &dir, &config_folder("chat-close-config"));
     type_text(&mut app, "draft");
-    app.close_tool_tab(ToolKind::Chat);
-    assert!(!app.tool_open(ToolKind::Chat));
+    // The Agent tab is a fixed tab (sprint 004): hiding its panel is the "close".
+    app.run_action(Action::ToggleChat);
+    assert!(!app.tool_tab_shown(ToolKind::Chat));
+    assert!(
+        app.tool_open(ToolKind::Chat),
+        "the Agent tab is a fixed tab"
+    );
     assert_eq!(app.tools.chat.composer.text(), "draft");
     assert!(Arc::ptr_eq(app.tools.chat.chat.as_ref().unwrap(), &chat));
     app.show_tool_tab(ToolKind::Chat);

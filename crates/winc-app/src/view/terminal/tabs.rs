@@ -42,13 +42,54 @@ fn draw_search_tab(
     } else {
         area.w
     };
-    let most =
-        ((budget - TAB_GAP * (tabs.len() - 1) as f32) / tabs.len() as f32).max(TAB_SQUEEZED);
+    // Fixed tool tabs show their icon and name. When the names do not fit, only the shown tool
+    // keeps its name and the others show their icon; when even that does not fit, every tool tab
+    // shows only its icon. The tooltip of an icon-only tab gives the name. Other tabs share what
+    // is left.
+    let ui = Font::ui(app.fonts.ui);
+    let full = |frame: &mut Frame<'_>, tab: AuxTab| {
+        let label = aux_label(app, tab);
+        if App::is_fixed_aux_tab(tab) {
+            fixed_tab_width(Some(frame.measure(ui, &label)))
+        } else {
+            tab_width(frame.measure(ui, &label), TAB_PAD_X)
+        }
+    };
+    let wanted: Vec<f32> = tabs.iter().map(|&tab| full(frame, tab)).collect();
+    let gaps = TAB_GAP * (tabs.len().saturating_sub(1)) as f32;
+    let others = tabs
+        .iter()
+        .filter(|&&tab| !App::is_fixed_aux_tab(tab))
+        .count();
+    // Room that the fixed tabs take when `named` says which of them show a name.
+    let fixed_room = |named: &dyn Fn(AuxTab) -> bool| -> f32 {
+        (tabs.iter().zip(&wanted))
+            .filter(|(tab, _)| App::is_fixed_aux_tab(**tab))
+            .map(|(&tab, &w)| if named(tab) { w } else { fixed_tab_width(None) })
+            .sum()
+    };
+    let others_room = |at_least: f32| others as f32 * at_least;
+    let all_fit = wanted.iter().sum::<f32>() + gaps <= budget;
+    let shown_fits =
+        fixed_room(&|tab| shown == Some(tab)) + others_room(TAB_SQUEEZED) + gaps <= budget;
+    let named = |tab: AuxTab| all_fit || (shown_fits && shown == Some(tab));
+    let room = fixed_room(&named);
+    let most = if others == 0 {
+        f32::INFINITY
+    } else {
+        ((budget - gaps - room) / others as f32).max(TAB_SQUEEZED)
+    };
     let mut hits = Vec::new();
     let mut x = area.x;
-    for tab in tabs {
+    for (tab, want) in tabs.into_iter().zip(wanted) {
+        let fixed = App::is_fixed_aux_tab(tab);
         let label = aux_label(app, tab);
-        let w = tab_width(frame.measure(Font::ui(app.fonts.ui), &label), TAB_PAD_X).min(most);
+        let icon_only = fixed && !named(tab);
+        let w = match (fixed, icon_only) {
+            (true, true) => fixed_tab_width(None),
+            (true, false) => want,
+            (false, _) => want.min(most),
+        };
         let rect = Rect::new(x, y, w, TAB_H);
         let clip = rect.intersect(area);
         let active = shown == Some(tab);
@@ -57,6 +98,34 @@ fn draw_search_tab(
             Hover::TerminalHeader(HeaderHit::AuxTab(t) | HeaderHit::AuxClose(t)) if t == tab
         );
         let color = if active { p.text } else { p.text_muted };
+        if fixed {
+            workspace::top_bar::draw_tab_fill(frame, p, rect, active, hovered, clip);
+            let center = (rect.x + TAB_PAD_X + FIXED_ICON / 2.0, rect.y + TAB_H / 2.0);
+            let icon_color = if active { p.accent } else { color };
+            draw_tool_icon(frame, tab, center, icon_color, clip);
+            if !icon_only {
+                let text_x = rect.x + TAB_PAD_X + FIXED_ICON + FIXED_ICON_GAP;
+                let text = Rect::new(
+                    text_x,
+                    rect.y,
+                    (rect.right() - TAB_PAD_X - text_x).max(0.0),
+                    TAB_H,
+                );
+                let label = truncate_end(frame, &label, app.fonts.ui, text.w);
+                ui_text(
+                    frame,
+                    app,
+                    text.x,
+                    text,
+                    &label,
+                    color,
+                    text.intersect(clip),
+                );
+            }
+            hits.push((clip, HeaderHit::AuxTab(tab)));
+            x = rect.right() + TAB_GAP;
+            continue;
+        }
         draw_tab(
             app,
             frame,
@@ -90,8 +159,42 @@ fn draw_search_tab(
     )
 }
 
+/// Width of the icon area of a fixed tool tab (logical pixels).
+const FIXED_ICON: f32 = 14.0;
+/// Gap between the icon and the name of a fixed tool tab (logical pixels).
+const FIXED_ICON_GAP: f32 = 6.0;
+
+/// Width of a fixed tool tab with a name `text` wide, or of an icon-only tab (`None`).
+pub(crate) fn fixed_tab_width(text: Option<f32>) -> f32 {
+    let icon = TAB_PAD_X + FIXED_ICON + TAB_PAD_X;
+    text.map_or(icon, |w| icon + FIXED_ICON_GAP + w.ceil())
+}
+
+/// Whether a fixed tool tab `w` wide shows only its icon.
+pub(crate) fn fixed_tab_icon_only(w: f32) -> bool {
+    w < fixed_tab_width(Some(1.0))
+}
+
+/// The icon of a fixed tool tab: the same icons the status bar used for the tools.
+fn draw_tool_icon(
+    frame: &mut Frame<'_>,
+    tab: AuxTab,
+    center: (f32, f32),
+    color: Color,
+    clip: Rect,
+) {
+    match tab {
+        AuxTab::OklchLab => icons::oklch_tool(frame, center, color, clip),
+        AuxTab::Hungnotes => icons::hungnotes_tool(frame, center, color, clip),
+        AuxTab::Fractalstyler => icons::fractalstyler_tool(frame, center, color, clip),
+        AuxTab::Problems => icons::problems_tool(frame, center, color, clip),
+        AuxTab::Chat => icons::chat_tool(frame, center, color, clip),
+        AuxTab::Outline | AuxTab::Result(_) => {}
+    }
+}
+
 /// 辅助标签上的名字。
-pub(super) fn aux_label(app: &App, tab: AuxTab) -> std::borrow::Cow<'static, str> {
+pub(crate) fn aux_label(app: &App, tab: AuxTab) -> std::borrow::Cow<'static, str> {
     use std::borrow::Cow;
     match tab {
         AuxTab::Outline => Cow::Borrowed(winc_i18n::t!("workspace-outline-title")),

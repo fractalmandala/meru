@@ -180,6 +180,12 @@ pub struct State {
     pub pinned_tools: Vec<String>,
     /// 各内置工具停靠在哪一侧（`tool_id -> right`）；未记录时使用各工具的默认位置。
     pub tool_docks: BTreeMap<String, bool>,
+    /// The styles folder that the user picked in the Fractalstyler tool. It applies in every
+    /// project and survives a restart; `None` means "find one in the project".
+    pub fractalstyler_dir: Option<PathBuf>,
+    /// The pinned style files (file names) of the Fractalstyler tool; `None` until the user pins or
+    /// unpins a file (the tool's own defaults apply).
+    pub fractalstyler_pinned: Option<Vec<String>>,
     /// Markdown 预览与实时编辑的代码块是否关闭自动换行、改为横向滚动；默认开启自动换行。
     /// 所有窗口共用，下次启动沿用。
     pub markdown_code_nowrap: bool,
@@ -661,6 +667,17 @@ impl State {
                     .collect()
             })
             .unwrap_or_default();
+        state.fractalstyler_dir = (root.get("fractalstylerDir").and_then(Json::as_str))
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from);
+        state.fractalstyler_pinned = (root.get("fractalstylerPinned").and_then(Json::as_array))
+            .map(|files| {
+                files
+                    .iter()
+                    .filter_map(Json::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            });
         state.markdown_code_nowrap =
             root.get("markdownCodeNowrap").and_then(Json::as_bool) == Some(true);
         state.vim_keys_noticed = root.get("vimKeysNoticed").and_then(Json::as_bool) == Some(true);
@@ -928,6 +945,14 @@ impl State {
                 .map(|(k, &v)| (k.clone(), Json::Bool(v)))
                 .collect();
             fields.push(("toolDocks", Json::Object(docks)));
+        }
+        if let Some(dir) = &self.fractalstyler_dir {
+            let dir = Json::String(dir.to_string_lossy().into_owned());
+            fields.push(("fractalstylerDir", dir));
+        }
+        if let Some(pinned) = &self.fractalstyler_pinned {
+            let files = pinned.iter().cloned().map(Json::String);
+            fields.push(("fractalstylerPinned", Json::Array(files.collect())));
         }
         if self.markdown_code_nowrap {
             fields.push(("markdownCodeNowrap", Json::Bool(true)));

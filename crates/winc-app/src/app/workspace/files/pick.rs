@@ -574,7 +574,7 @@ impl App {
             Pick::AddFolder => self.add_folder(&path),
             Pick::FractalstylerFolder => {
                 let shown = path.display().to_string();
-                self.tools.fractalstyler.set_styles_dir(path);
+                self.set_fractalstyler_dir(path);
                 self.flash(format!("Fractalstyler: styles folder set to {shown}"));
             }
             Pick::BackgroundImage => self.set_background_image(Some(path)),

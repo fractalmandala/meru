@@ -258,7 +258,7 @@ pub(super) const COMMON: &[PresetRow] = &[
     row(
         MarkdownMathBlock,
         Markdown,
-        &["alt+cmd+b"],
+        &["ctrl+cmd+m"],
         &["ctrl+shift+m"],
     ),
     row(MarkdownQuote, Markdown, &["alt+cmd+q"], &["ctrl+shift+q"]),
@@ -983,9 +983,9 @@ pub(super) const VSCODE: &[PresetRow] = &[
     row(FocusTerminal9, Terminal, &["ctrl+9", "cmd+9"], &[]),
     row(FocusTerminal9, Everywhere, &[], &["ctrl+shift+9"]),
     // 焦点在终端里也开关面板；终端应用优先时 Ctrl+J 交给程序（换行）。
-    row(ToggleTerminalPanel, Everywhere, &["cmd+j"], &["ctrl+j"]),
+    row(ToggleBottomPanel, Everywhere, &["cmd+j"], &["ctrl+j"]),
     row(
-        ToggleOtherTerminalPanel,
+        ToggleRightPanel,
         Everywhere,
         &["alt+cmd+b"],
         &["ctrl+alt+b"],

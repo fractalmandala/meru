@@ -326,6 +326,8 @@ pub const ACTIONS: &[Action] = {
         ToggleTerminal,
         ToggleTerminalPanel,
         ToggleOtherTerminalPanel,
+        ToggleRightPanel,
+        ToggleBottomPanel,
         EnableTerminal,
         RunConfiguration,
         RunCurrentFile,

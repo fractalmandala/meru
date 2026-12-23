@@ -1,7 +1,8 @@
 //! Built-in right-side panel tools: OKLCH Lab, Hungnotes, Fractalstyler, Problems, and Agent chat.
 //!
-//! Each tool docks into Winc's auxiliary panel system (`AuxTab`), defaulting to the right side
-//! panel and toggleable via status-bar buttons, Command Palette actions, or the panel tab strip.
+//! Each tool is a fixed tab in Winc's auxiliary panel system (`AuxTab`): always present in the tab
+//! strip of its panel (the right panel by default, Problems in the bottom panel), never closed,
+//! and movable to the other panel. Command Palette actions show a tool's tab.
 
 pub mod chat;
 pub mod fractalstyler;
@@ -48,6 +49,15 @@ impl ToolKind {
         Self::Fractalstyler,
         Self::Problems,
         Self::Chat,
+    ];
+
+    /// Order of the fixed tool tabs in a panel's tab strip.
+    pub const TAB_ORDER: [Self; 5] = [
+        Self::Chat,
+        Self::Fractalstyler,
+        Self::Hungnotes,
+        Self::OklchLab,
+        Self::Problems,
     ];
 
     /// Corresponding [`AuxTab`] variant.
@@ -111,23 +121,20 @@ impl ToolKind {
 /// Dock/tab bookkeeping for a single built-in tool.
 #[derive(Debug, Clone, Copy)]
 pub struct ToolDock {
-    /// Whether this tool's tab is currently present in its dock.
+    /// Whether this tool's tab is present in its dock. Tool tabs are fixed, so this stays `true`.
     pub open: bool,
     /// Whether this tool is the currently visible tab in its dock.
     pub in_panel: bool,
     /// `true` = right side panel (default); `false` = bottom panel.
     pub right: bool,
-    /// Whether this tool tab is pinned in the panel tab strip (persisted across restarts).
-    pub pinned: bool,
 }
 
 impl Default for ToolDock {
     fn default() -> Self {
         Self {
-            open: false,
+            open: true,
             in_panel: false,
             right: true,
-            pinned: false,
         }
     }
 }
@@ -440,28 +447,23 @@ impl App {
         self.tools.dock(kind).right
     }
 
-    /// Whether auxiliary tab `tab` is currently pinned in the panel tab strip.
+    /// Whether auxiliary tab `tab` is currently pinned in the panel tab strip. Tool tabs are fixed
+    /// tabs and are never pinned.
     pub(crate) fn is_aux_tab_pinned(&self, tab: AuxTab) -> bool {
-        match ToolKind::from_aux_tab(tab) {
-            Some(kind) => self.tools.dock(kind).pinned,
-            None => self.tools.pinned_aux.contains(&tab),
-        }
+        ToolKind::from_aux_tab(tab).is_none() && self.tools.pinned_aux.contains(&tab)
     }
 
-    /// Pin or unpin auxiliary tab `tab`, persisting built-in tool pins to `state.json`.
+    /// Whether `tab` is a fixed tab: a tool tab, which has no close button and is never removed.
+    pub(crate) fn is_fixed_aux_tab(tab: AuxTab) -> bool {
+        ToolKind::from_aux_tab(tab).is_some()
+    }
+
+    /// Pin or unpin auxiliary tab `tab`. Tool tabs are fixed tabs and cannot be pinned.
     pub(in crate::app) fn set_aux_tab_pinned(&mut self, tab: AuxTab, pinned: bool) {
-        if let Some(kind) = ToolKind::from_aux_tab(tab) {
-            self.tools.dock_mut(kind).pinned = pinned;
-            if pinned {
-                self.tools.dock_mut(kind).open = true;
-            }
-            let saved: Vec<String> = ToolKind::ALL
-                .into_iter()
-                .filter(|&k| self.tools.dock(k).pinned)
-                .map(|k| k.id().to_owned())
-                .collect();
-            self.update_state(move |state| state.pinned_tools = saved);
-        } else if pinned {
+        if ToolKind::from_aux_tab(tab).is_some() {
+            return;
+        }
+        if pinned {
             if !self.tools.pinned_aux.contains(&tab) {
                 self.tools.pinned_aux.push(tab);
             }
@@ -477,6 +479,7 @@ impl App {
             ToolKind::OklchLab => {}
             ToolKind::Hungnotes => self.tools.hungnotes.ensure_initialized(),
             ToolKind::Fractalstyler => {
+                self.load_saved_fractalstyler();
                 let root = self.editor.root().map(PathBuf::from);
                 self.tools.fractalstyler.ensure_initialized(root.as_deref());
             }
@@ -488,39 +491,16 @@ impl App {
         }
     }
 
-    /// Restore saved tool dock sides and any pinned dockable tool tabs saved in `state.json`.
+    /// Restore the saved side of each tool tab from `state.json`. Tool tabs are fixed tabs, so the
+    /// old `pinnedTools` list is ignored.
     pub(in crate::app) fn restore_pinned_tools(&mut self) {
         for (id, &right) in &self.state.tool_docks {
             if let Some(kind) = ToolKind::from_id(id) {
                 self.tools.dock_mut(kind).right = right;
             }
         }
-        let pinned: Vec<ToolKind> = self
-            .state
-            .pinned_tools
-            .iter()
-            .filter_map(|id| ToolKind::from_id(id))
-            .collect();
-        if pinned.is_empty() {
-            return;
-        }
-        for &kind in &pinned {
-            let d = self.tools.dock_mut(kind);
-            d.open = true;
-            d.pinned = true;
-        }
-        for dock in Dock::ALL {
-            let Some(&first) = pinned
-                .iter()
-                .find(|&&kind| self.aux_tab_dock(kind.aux_tab()) == dock)
-            else {
-                continue;
-            };
-            self.ensure_terminal_dock_group(dock);
-            if !self.terminal.dock_has_tabs(dock) && self.shown_aux_tab_in(dock).is_none() {
-                self.tools.dock_mut(first).in_panel = true;
-                self.init_tool_state(first);
-            }
+        if !self.state.pinned_tools.is_empty() {
+            self.update_state(|state| state.pinned_tools.clear());
         }
     }
 
@@ -544,23 +524,19 @@ impl App {
         Some(Rect::new(card.x, top, card.w, (card.bottom() - top).max(0.0)))
     }
 
-    /// Toggle tool `kind` in the right side panel: closes it if currently shown (or hides dock if pinned),
-    /// otherwise opens and focuses it.
+    /// Toggle tool `kind`: hides its panel if the tool is shown, otherwise shows and focuses it.
     pub(in crate::app) fn toggle_tool_tab(&mut self, kind: ToolKind) {
         if self.tool_tab_shown(kind) {
-            if self.tools.dock(kind).pinned {
-                let dock = self.aux_tab_dock(kind.aux_tab());
-                self.set_dock_open(dock, false);
-                if let Focus::Tool(tf) = self.focus
-                    && tf.kind() == kind
-                {
-                    self.set_focus(Focus::Editor);
-                }
-                self.relayout();
-                self.request_redraw();
-            } else {
-                self.close_tool_tab(kind);
+            // A tool tab is fixed: hiding the tool hides its panel.
+            let dock = self.aux_tab_dock(kind.aux_tab());
+            self.set_dock_open(dock, false);
+            if let Focus::Tool(tf) = self.focus
+                && tf.kind() == kind
+            {
+                self.set_focus(Focus::Editor);
             }
+            self.relayout();
+            self.request_redraw();
         } else {
             self.show_tool_tab(kind);
         }
@@ -577,31 +553,6 @@ impl App {
         self.set_focus(kind.default_focus());
         self.relayout();
         self.request_redraw();
-    }
-
-    /// Close tool `kind` and collapse its dock if empty.
-    pub(in crate::app) fn close_tool_tab(&mut self, kind: ToolKind) {
-        match kind {
-            ToolKind::Hungnotes => self.tools.hungnotes.flush_save(),
-            ToolKind::Fractalstyler => self.tools.fractalstyler.flush_save(),
-            ToolKind::OklchLab | ToolKind::Problems | ToolKind::Chat => {}
-        }
-        let dock = self.aux_tab_dock(kind.aux_tab());
-        let was_shown = self.tool_tab_shown(kind);
-        let d = self.tools.dock_mut(kind);
-        d.open = false;
-        d.in_panel = false;
-        if let Focus::Tool(tf) = self.focus
-            && tf.kind() == kind
-        {
-            self.set_focus(Focus::Editor);
-        }
-        if was_shown {
-            self.after_aux_tab_closed(dock);
-        } else {
-            self.relayout();
-            self.request_redraw();
-        }
     }
 
     /// Hide any tool currently marked `in_panel` in `dock`.

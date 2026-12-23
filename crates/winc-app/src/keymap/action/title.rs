@@ -344,6 +344,8 @@ impl Action {
             ToggleTerminal => t!("cmd-toggle-terminal"),
             ToggleTerminalPanel => t!("cmd-toggle-terminal-panel"),
             ToggleOtherTerminalPanel => t!("cmd-toggle-other-terminal-panel"),
+            ToggleRightPanel => t!("cmd-toggle-right-panel"),
+            ToggleBottomPanel => t!("cmd-toggle-bottom-panel"),
             EnableTerminal => t!("cmd-enable-terminal"),
             RunConfiguration => t!("cmd-run-configuration"),
             RunCurrentFile => t!("cmd-run-current-file"),

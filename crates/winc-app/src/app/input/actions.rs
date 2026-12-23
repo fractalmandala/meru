@@ -758,6 +758,8 @@ impl App {
             ToggleTerminal => self.toggle_terminal(),
             ToggleTerminalPanel => self.click_terminal_button(),
             ToggleOtherTerminalPanel => self.toggle_other_terminal_dock(),
+            ToggleRightPanel => self.toggle_side_panel(true),
+            ToggleBottomPanel => self.toggle_side_panel(false),
             EnableTerminal => self.settings_toggle(crate::layout::Setting::TerminalModule),
             RunConfiguration => self.run_current_config(),
             RunCurrentFile => self.run_active_file(),

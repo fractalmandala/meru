@@ -616,19 +616,22 @@ impl App {
             }
             MenuTarget::AuxTab(tab) => {
                 let pinned = self.is_aux_tab_pinned(*tab);
-                let mut menu = vec![
-                    MenuEntry::Item(MenuCommand::PinAuxTab(!pinned), true),
-                    MenuEntry::Separator,
-                    MenuEntry::Item(
-                        MenuCommand::MoveAuxTabs(!self.aux_tab_right(*tab)),
-                        true,
-                    ),
-                ];
+                // Tool tabs are fixed: no pin and no close, only the move to the other panel.
+                let fixed = Self::is_fixed_aux_tab(*tab);
+                let mut menu = Vec::new();
+                if !fixed {
+                    menu.push(MenuEntry::Item(MenuCommand::PinAuxTab(!pinned), true));
+                    menu.push(MenuEntry::Separator);
+                }
+                menu.push(MenuEntry::Item(
+                    MenuCommand::MoveAuxTabs(!self.aux_tab_right(*tab)),
+                    true,
+                ));
                 if *tab == crate::app::AuxTab::Outline {
                     let sidebar = winc_config::OutlinePosition::Sidebar;
                     menu.push(MenuEntry::Item(MenuCommand::MoveOutline(sidebar), true));
                 }
-                if !pinned {
+                if !pinned && !fixed {
                     menu.push(MenuEntry::Separator);
                     menu.push(MenuEntry::Item(MenuCommand::CloseAuxTab, true));
                 }

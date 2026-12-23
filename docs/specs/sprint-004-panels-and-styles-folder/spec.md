@@ -33,14 +33,14 @@ This sprint has three parts. Part A gives each side of the window its own shortc
 3. ⌘J shows or hides the bottom panel. The command acts on the bottom panel, whatever the panel holds.
 4. B2 and B3 act on a side, not on the "default terminal panel". The `terminal.position` setting does not change which panel ⌘⌥B or ⌘J opens.
 5. If the right panel is hidden, ⌘⌥B shows it with the tab that it showed last. If the panel never showed a tab in this window, it shows the Agent tab.
-6. If the bottom panel is hidden and holds no tab, ⌘J shows it and starts a terminal in it. This is the current ⌘J behavior for an empty panel.
-7. If the right panel holds no tab, ⌘⌥B still opens it. Part B makes this case rare, because the tool tabs stay in the panel.
+6. If the bottom panel is hidden and showed no tab before (no terminal, and no tool tab was shown), ⌘J shows it and starts a terminal in it. The Problems tab is always in the bottom panel (B15), so "holds no tab" is the wrong test here.
+7. If the right panel holds no tab (the user moved every tool tab to the bottom panel), ⌘⌥B opens it with a new terminal. If the terminal module is off, the panel has nothing to show, and ⌘⌥B does nothing. Meru never shows an empty panel.
 8. When a panel hides and the keyboard focus is inside it, the focus goes back to the editor. When a panel shows, the focus goes to the tab that it shows.
 9. ⌘⌥B and ⌘J work from every place: the editor, the file tree, a terminal, a tool, Design mode, and a Markdown file.
 10. The Command Palette lists "View: Toggle Right Panel" and "View: Toggle Bottom Panel", with the shortcuts beside them. The View menu lists the same two commands.
 11. In the VS Code key preset, no other command uses ⌘⌥B or ⌘J. The Markdown math block command uses ⌘⌥B today. It gets a different free shortcut, and the shortcut list shows it.
 12. The commands "Terminal: Toggle Panel" and the command for the other terminal panel stay in the Command Palette, without a default shortcut. A user shortcut in `config.json` still works for them.
-13. The status bar buttons for the two panels stay. Their tooltips show the new shortcuts.
+13. The status bar buttons for the two panels stay. The button for the other panel shows or hides its panel as ⌘⌥B or ⌘J does, and its tooltip shows that shortcut. The terminal button keeps its current behavior: it opens a terminal. Its command, "Terminal: Toggle Panel", has no default shortcut now (B12).
 
 **Decision (2026-12-24):** The user's `config.json` bound `toggleTerminalPanel` to `alt+cmd+b`. A user binding wins over the preset. With the user's approval, the binding was removed from `config.json`. The copy is at `/tmp/meru-config.json.bak`.
 
@@ -51,10 +51,11 @@ This sprint has three parts. Part A gives each side of the window its own shortc
 16. A tool tab is always in its panel's tab strip. It has no close button. A tool does not start (for example, the Agent tab does not start pi) until its tab shows for the first time.
 17. In the tab strip, tool tabs come first, in this order: Agent, Fractalstyler, Hungnotes, OKLCH Lab, Problems. Outline and result tabs come next. Terminal tabs come last.
 18. A tool tab shows the tool's icon and its name. The icons are the icons that the status bar uses today.
-19. If the tab strip is too narrow for the names, the tool tabs show only their icons. The tooltip of an icon-only tab gives the name. Terminal tabs keep their current narrowing rules.
+19. If the tab strip is too narrow for all the names, only the shown tool tab keeps its name, and the other tool tabs show only their icons. If the strip is too narrow for that too, all tool tabs show only their icons. The tooltip of an icon-only tab gives the name. Terminal tabs keep their current narrowing rules.
 20. A click on a tool tab shows that tool in the panel. The keyboard focus goes into the tool.
 21. The user can drag a tool tab to the other panel. The tab then stays in that panel. After a restart, the tab is in the panel where the user put it. This uses the existing drag of panel tabs and the saved `toolDocks` state.
-22. A panel that holds only tool tabs is never closed by Meru on its own. Only the user hides it, with the shortcut, the status bar button, or the hide button in the panel header.
+22. A panel that holds only tool tabs is never closed by Meru on its own. Only the user hides it, with the shortcut, the status bar button, or the hide button in the panel header. When the last terminal of a panel closes, the panel stays open and shows its first tool tab (Agent on the right, Problems at the bottom). The focus does not move into the tool.
+22a. When the user closes an outline or result tab, the panel shows its last other outline or result tab. If none is left, the panel shows its terminal. Only a panel without a terminal shows a tool tab then.
 23. The Command Palette commands that open each tool stay. Each command shows its panel if the panel is hidden, and shows the tool's tab.
 24. Design mode and Code mode show the same panels with the same tabs.
 25. The tool state (chat transcript, notes text, OKLCH values, open style file) does not change when the user switches tabs, hides a panel, or moves a tab to the other panel.

@@ -350,6 +350,104 @@ impl App {
         self.request_redraw();
     }
 
+    /// ⌘⌥B (`right`) and ⌘J: show or hide the panel on one side, whatever it holds.
+    ///
+    /// A hidden panel comes back with the tab it showed last. When it showed nothing yet, the
+    /// right panel shows the Agent tab (or its last tab) and the bottom panel starts a terminal.
+    /// Focus goes into the shown tab; hiding a panel with focus inside returns focus to the editor.
+    pub(in crate::app) fn toggle_side_panel(&mut self, right: bool) {
+        let dock = self.side_dock(right);
+        if self.terminal.dock(dock).open {
+            self.set_dock_open(dock, false);
+        } else {
+            self.show_side_panel(dock, right);
+        }
+        self.reset_blink();
+        self.relayout();
+        self.request_redraw();
+    }
+
+    fn show_side_panel(&mut self, dock: Dock, right: bool) {
+        use crate::app::tools::ToolKind;
+        let nothing = !self.remembered_aux_tab(dock)
+            && !self.terminal.dock_has_tabs(dock)
+            && !self.has_aux_tabs_in(dock)
+            && !self.terminal_enabled();
+        if nothing {
+            // No tab and no terminal to start: an empty panel is never shown (B7).
+            return;
+        }
+        self.reveal_terminal_dock(dock);
+        if self.terminal.height <= 0.0 {
+            self.terminal.height = DEFAULT_HEIGHT;
+        }
+        // `in_panel` flags survive a hidden dock: opening it shows the same tab again.
+        if self.remembered_aux_tab(dock) {
+            self.ensure_terminal_dock_group(dock);
+            self.set_dock_open(dock, true);
+            if let Some(tab) = self.shown_aux_tab_in(dock) {
+                self.show_aux_tab(tab);
+            }
+            return;
+        }
+        if self.terminal.dock_has_tabs(dock) {
+            self.set_dock_open(dock, true);
+            self.focus_terminal_dock(dock);
+            self.start_terminal();
+            return;
+        }
+        let tabs = self.aux_tabs_in(dock);
+        let chat = ToolKind::Chat.aux_tab();
+        let first = if right && tabs.contains(&chat) {
+            Some(chat)
+        } else if right {
+            tabs.first().copied()
+        } else {
+            None
+        };
+        if let Some(tab) = first {
+            return self.show_aux_tab(tab);
+        }
+        if !self.terminal_enabled() {
+            // Nothing to start: show the tool tabs that the panel holds, if any.
+            if let Some(&tab) = tabs.first() {
+                self.show_aux_tab(tab);
+            }
+            return;
+        }
+        if dock == Dock::Primary {
+            return self.open_terminal_panel();
+        }
+        self.hide_aux_tab(dock);
+        let group = self.ensure_terminal_dock_group(dock);
+        let t = &mut self.terminal;
+        t.want_groups.resize(t.want.len(), t.group_at);
+        t.want_groups.push(group);
+        t.want.push(Vec::new());
+        t.want_active = None;
+        self.set_dock_open(dock, true);
+        self.focus_terminal_group(group);
+        self.set_focus(Focus::Terminal);
+        self.start_terminal();
+    }
+
+    /// A tab of `dock` other than a terminal is marked as the one to show, even while the dock is
+    /// hidden.
+    fn remembered_aux_tab(&self, dock: Dock) -> bool {
+        use crate::app::tools::ToolKind;
+        let outline = self.panels.outline.in_panel
+            && self.outline_docked()
+            && self.aux_tab_dock(crate::app::AuxTab::Outline) == dock;
+        let result = self.search_dialog.in_panel
+            && self.aux_tab_dock(crate::app::AuxTab::Result(self.search_dialog.pinned)) == dock
+            && !self.result_tabs().is_empty();
+        let tool = ToolKind::ALL.into_iter().any(|kind| {
+            let d = self.tools.dock(kind);
+            d.open && d.in_panel && self.aux_tab_dock(kind.aux_tab()) == dock
+        });
+        outline || result || tool
+    }
+
     /// 面板 `dock` 里有东西可显示：终端（含等着建的和排队的运行）、辅助标签，或者是拖动时临时
     /// 展开的默认面板。空的面板不应开着，见 [`Self::collapse_empty_docks`]。
     pub(in crate::app) fn dock_in_use(&self, dock: Dock) -> bool {

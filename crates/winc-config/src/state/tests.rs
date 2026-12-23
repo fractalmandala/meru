@@ -444,3 +444,45 @@ fn tool_docks_roundtrip_and_omit_empty() {
     assert_eq!(tolerant.tool_docks.len(), 1);
     assert_eq!(tolerant.tool_docks.get("problems"), Some(&true));
 }
+
+#[test]
+fn fractalstyler_folder_roundtrip_and_omit_empty() {
+    let empty_json = State::default().to_json();
+    assert!(!empty_json.contains("\"fractalstylerDir\""));
+    assert!(!empty_json.contains("\"fractalstylerPinned\""));
+    let empty = State::parse(&empty_json);
+    assert_eq!(empty.fractalstyler_dir, None);
+    assert_eq!(empty.fractalstyler_pinned, None);
+
+    let mut state = State {
+        fractalstyler_dir: Some(PathBuf::from("/Users/someone/styles")),
+        fractalstyler_pinned: Some(vec![
+            "_04_layouts.sass".to_owned(),
+            "_tokens.sass".to_owned(),
+        ]),
+        ..State::default()
+    };
+    let parsed = State::parse(&state.to_json());
+    assert_eq!(
+        parsed.fractalstyler_dir,
+        Some(PathBuf::from("/Users/someone/styles"))
+    );
+    assert_eq!(
+        parsed.fractalstyler_pinned.as_deref(),
+        Some(&["_04_layouts.sass".to_owned(), "_tokens.sass".to_owned()][..])
+    );
+
+    // Unpinning every file is saved as an empty list, not as "no choice yet".
+    state.fractalstyler_pinned = Some(Vec::new());
+    assert_eq!(
+        State::parse(&state.to_json()).fractalstyler_pinned,
+        Some(Vec::new())
+    );
+
+    let tolerant = State::parse(r#"{"fractalstylerDir":"","fractalstylerPinned":["a.sass",3]}"#);
+    assert_eq!(tolerant.fractalstyler_dir, None);
+    assert_eq!(
+        tolerant.fractalstyler_pinned,
+        Some(vec!["a.sass".to_owned()])
+    );
+}

@@ -86,18 +86,20 @@ impl App {
         }
     }
 
-    /// 面板 `dock` 中的辅助标签，按标签栏上的顺序：固定的在前，其余依次为大纲、结果标签与内置工具。
+    /// 面板 `dock` 中的辅助标签，按标签栏上的顺序：内置工具（固定标签，见 `ToolKind::TAB_ORDER`）
+    /// 在前，然后是固定住的标签，其余依次为大纲和结果标签。
     pub(crate) fn aux_tabs_in(&self, dock: Dock) -> Vec<AuxTab> {
         let outline = self.outline_docked().then_some(AuxTab::Outline);
         let results = self.result_tabs().into_iter().map(AuxTab::Result);
-        let tools = crate::app::tools::ToolKind::ALL
+        let tools = crate::app::tools::ToolKind::TAB_ORDER
             .into_iter()
             .filter(|&k| self.tool_open(k))
             .map(crate::app::tools::ToolKind::aux_tab);
-        let mut tabs: Vec<AuxTab> = (outline.into_iter().chain(results).chain(tools))
+        // Fixed tool tabs first, then pinned tabs, then the rest; the sort is stable.
+        let mut tabs: Vec<AuxTab> = (tools.chain(outline).chain(results))
             .filter(|&tab| self.aux_tab_dock(tab) == dock)
             .collect();
-        tabs.sort_by_key(|&tab| !self.is_aux_tab_pinned(tab));
+        tabs.sort_by_key(|&tab| !(Self::is_fixed_aux_tab(tab) || self.is_aux_tab_pinned(tab)));
         tabs
     }
 
@@ -209,6 +211,10 @@ impl App {
 
     /// 关闭辅助标签 `tab`：固定着时先取消固定；否则大纲放回文件树下方，结果标签或内置工具关掉。
     pub(in crate::app) fn close_aux_tab(&mut self, tab: AuxTab) {
+        // Tool tabs are fixed: they have no close.
+        if Self::is_fixed_aux_tab(tab) {
+            return;
+        }
         if self.is_aux_tab_pinned(tab) {
             self.set_aux_tab_pinned(tab, false);
             return;
@@ -216,13 +222,12 @@ impl App {
         match tab {
             AuxTab::Outline => self.set_outline_position(OutlinePosition::Sidebar),
             AuxTab::Result(tab) => self.close_result_tab(tab),
-            AuxTab::OklchLab => self.close_tool_tab(crate::app::tools::ToolKind::OklchLab),
-            AuxTab::Hungnotes => self.close_tool_tab(crate::app::tools::ToolKind::Hungnotes),
-            AuxTab::Fractalstyler => {
-                self.close_tool_tab(crate::app::tools::ToolKind::Fractalstyler);
-            }
-            AuxTab::Problems => self.close_tool_tab(crate::app::tools::ToolKind::Problems),
-            AuxTab::Chat => self.close_tool_tab(crate::app::tools::ToolKind::Chat),
+            // Fixed tool tabs returned above.
+            AuxTab::OklchLab
+            | AuxTab::Hungnotes
+            | AuxTab::Fractalstyler
+            | AuxTab::Problems
+            | AuxTab::Chat => {}
         }
     }
 
@@ -307,15 +312,19 @@ impl App {
         }
     }
 
-    /// 面板 `dock` 中显示的辅助标签关掉或移走了：面板里还有辅助标签时显示最后一个，否则显示
-    /// 终端；面板里也没有终端时收起。
+    /// 面板 `dock` 中显示的辅助标签关掉或移走了：面板里还有大纲或结果标签时显示最后一个，否则
+    /// 显示终端；没有终端时显示第一个内置工具标签；什么都没有时收起。
     pub(in crate::app) fn after_aux_tab_closed(&mut self, dock: Dock) {
         if self.shown_aux_tab_in(dock).is_some() {
             return;
         }
-        if let Some(&next) = self.aux_tabs_in(dock).last() {
+        // Another outline or result tab first. The fixed tool tabs are always there: one shows
+        // only when the panel has no terminal, and without taking the focus (sprint 004).
+        let tabs = self.aux_tabs_in(dock);
+        if let Some(&next) = (tabs.iter().rev()).find(|&&tab| !Self::is_fixed_aux_tab(tab)) {
             return self.show_aux_tab(next);
         }
+        self.select_fixed_tab_if_blank(dock);
         // 焦点所在的辅助标签已不再显示时交还编辑区。
         let left = match self.focus {
             Focus::Outline => self.outline_docked() && !self.outline_tab_shown(),

@@ -188,12 +188,7 @@ impl Hover {
                     StatusItem::Position
                         | StatusItem::Terminal
                         | StatusItem::OtherTerminal
-                        | StatusItem::OklchLab
-                        | StatusItem::Hungnotes
-                        | StatusItem::Fractalstyler
                         | StatusItem::Problems
-                        | StatusItem::ProblemsToggle
-                        | StatusItem::Chat
                         | StatusItem::GitPanel
                         | StatusItem::Remote
                         | StatusItem::Notices

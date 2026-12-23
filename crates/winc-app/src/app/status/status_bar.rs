@@ -38,16 +38,6 @@ pub enum StatusItem {
     Terminal,
     /// 另一侧终端面板的开关（该面板中有终端时在终端面板的开关左边）。
     OtherTerminal,
-    /// 右侧面板 OKLCH Lab 开关。
-    OklchLab,
-    /// 右侧面板 Hungnotes 开关。
-    Hungnotes,
-    /// 右侧面板 Fractalstyler 开关。
-    Fractalstyler,
-    /// 底部/右侧问题面板开关。
-    ProblemsToggle,
-    /// Agent 对话面板开关。
-    Chat,
     /// Git 面板的开关（日志在 Git 面板中时在终端开关左边）。
     GitPanel,
     /// 连接远端主机的按钮（远程模块开着时在终端开关左边）：点击打开主机面板，打开着远端目录时
@@ -83,22 +73,11 @@ impl App {
             return self.click_terminal_button();
         }
         if item == StatusItem::OtherTerminal {
-            return self.toggle_other_terminal_dock();
+            let right = self.dock_right(crate::app::terminal::Dock::Other);
+            return self.toggle_side_panel(right);
         }
-        if item == StatusItem::OklchLab {
-            return self.toggle_tool_tab(crate::app::tools::ToolKind::OklchLab);
-        }
-        if item == StatusItem::Hungnotes {
-            return self.toggle_tool_tab(crate::app::tools::ToolKind::Hungnotes);
-        }
-        if item == StatusItem::Fractalstyler {
-            return self.toggle_tool_tab(crate::app::tools::ToolKind::Fractalstyler);
-        }
-        if matches!(item, StatusItem::Problems | StatusItem::ProblemsToggle) {
+        if item == StatusItem::Problems {
             return self.toggle_tool_tab(crate::app::tools::ToolKind::Problems);
-        }
-        if item == StatusItem::Chat {
-            return self.toggle_tool_tab(crate::app::tools::ToolKind::Chat);
         }
         if item == StatusItem::GitPanel {
             return self.click_git_panel_button();
@@ -157,12 +136,7 @@ impl App {
                 | StatusItem::Branch
                 | StatusItem::Terminal
                 | StatusItem::OtherTerminal
-                | StatusItem::OklchLab
-                | StatusItem::Hungnotes
-                | StatusItem::Fractalstyler
                 | StatusItem::Problems
-                | StatusItem::ProblemsToggle
-                | StatusItem::Chat
                 | StatusItem::GitPanel
                 | StatusItem::Remote
                 | StatusItem::Notices

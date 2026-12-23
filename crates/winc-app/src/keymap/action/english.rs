@@ -336,6 +336,8 @@ impl Action {
             ToggleTerminal => "Toggle Terminal",
             ToggleTerminalPanel => "Terminal: Toggle Panel",
             ToggleOtherTerminalPanel => "Terminal: Toggle Other Panel",
+            ToggleRightPanel => "View: Toggle Right Panel",
+            ToggleBottomPanel => "View: Toggle Bottom Panel",
             EnableTerminal => "Terminal: Enable Built-in Terminal",
             RunConfiguration => "Run Configuration",
             RunCurrentFile => "Run Current File",

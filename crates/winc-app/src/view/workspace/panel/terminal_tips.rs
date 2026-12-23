@@ -112,6 +112,16 @@ pub(super) fn header_tip(app: &App, hit: HeaderHit) -> Option<(Rect, String)> {
             };
             Some((rect, label.to_owned()))
         }
+        hit @ HeaderHit::AuxTab(tab) if crate::app::App::is_fixed_aux_tab(tab) => {
+            // An icon-only tool tab gives its name in the tooltip.
+            let rect = app.terminal_hovered_hit(hit)?;
+            crate::view::fixed_tab_icon_only(rect.w).then(|| {
+                (
+                    rect,
+                    crate::view::terminal::aux_label(app, tab).into_owned(),
+                )
+            })
+        }
         hit @ HeaderHit::AuxClose(crate::app::AuxTab::Outline) => {
             let rect = app.terminal_hovered_hit(hit)?;
             Some((rect, t!("workspace-outline-move-sidebar").to_owned()))
@@ -131,9 +141,9 @@ pub(super) fn header_tip(app: &App, hit: HeaderHit) -> Option<(Rect, String)> {
                         app.terminal.group_dock(app.terminal_group_under_pointer()?),
                         true,
                     ),
-                    (app.terminal.group_dock(app.terminal_group_under_pointer()?)
-                        == crate::app::terminal::Dock::Primary)
-                        .then_some(Action::ToggleTerminalPanel),
+                    Some(super::side_panel_action(app.dock_right(
+                        app.terminal.group_dock(app.terminal_group_under_pointer()?),
+                    ))),
                 ),
             ))
         }

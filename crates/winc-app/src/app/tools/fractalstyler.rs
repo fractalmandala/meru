@@ -52,6 +52,8 @@ pub struct FractalstylerState {
     pub initialized: bool,
     /// Workspace root for which `styles_dir` was last auto-discovered.
     last_workspace: Option<PathBuf>,
+    /// Whether the saved folder and pins from `state.json` were read into this state.
+    pub saved_loaded: bool,
     /// User-chosen styles folder override (from native folder picker).
     pub override_dir: Option<PathBuf>,
     /// Resolved styles folder currently in use, if found.
@@ -105,6 +107,7 @@ impl Default for FractalstylerState {
         Self {
             initialized: false,
             last_workspace: None,
+            saved_loaded: false,
             override_dir: None,
             styles_dir: None,
             current_file: String::new(),
@@ -185,6 +188,14 @@ fn discover_styles_dir(workspace: Option<&Path>) -> Option<PathBuf> {
 
 #[allow(
     clippy::disallowed_methods,
+    reason = "Fractalstyler checks that the saved styles folder still exists"
+)]
+fn dir_exists(dir: &Path) -> bool {
+    dir.is_dir()
+}
+
+#[allow(
+    clippy::disallowed_methods,
     reason = "Fractalstyler lists local .sass/.scss/.css files in the styles directory"
 )]
 fn read_styles_dir(dir: &Path) -> Vec<StyleFileItem> {
@@ -251,9 +262,12 @@ impl FractalstylerState {
         self.flush_save();
         self.initialized = true;
         self.last_workspace = ws.clone();
+        // A saved folder that is gone falls back to the project's own folder; the saved path stays,
+        // so it comes back when the folder exists again.
         self.styles_dir = self
             .override_dir
             .clone()
+            .filter(|dir| dir_exists(dir))
             .or_else(|| discover_styles_dir(ws.as_deref()));
         self.load_initial_file();
     }
@@ -501,6 +515,7 @@ impl App {
             ToolHit::FractalTogglePin => {
                 let current = self.tools.fractalstyler.current_file.clone();
                 self.tools.fractalstyler.toggle_pin(&current);
+                self.save_fractalstyler_pins();
             }
             ToolHit::FractalToggleSearch => {
                 self.tools.fractalstyler.search_open = !self.tools.fractalstyler.search_open;
@@ -567,6 +582,7 @@ impl App {
             ToolHit::FractalDrawerPin(idx) => {
                 if let Some(file) = self.tools.fractalstyler.files.get(idx).cloned() {
                     self.tools.fractalstyler.toggle_pin(&file.filename);
+                    self.save_fractalstyler_pins();
                 }
             }
             ToolHit::FractalBodyField => {
@@ -596,6 +612,34 @@ impl App {
         }
         self.reset_blink();
         self.request_redraw();
+    }
+
+    /// Read the saved styles folder and pins from `state.json` once, before the tool first starts.
+    pub(in crate::app) fn load_saved_fractalstyler(&mut self) {
+        let fs = &mut self.tools.fractalstyler;
+        if fs.saved_loaded {
+            return;
+        }
+        fs.saved_loaded = true;
+        if fs.override_dir.is_none() {
+            fs.override_dir = self.state.fractalstyler_dir.clone();
+        }
+        if let Some(pinned) = &self.state.fractalstyler_pinned {
+            fs.pinned = pinned.clone();
+        }
+    }
+
+    /// Use `dir` as the styles folder in every project, and save it in `state.json`.
+    pub(in crate::app) fn set_fractalstyler_dir(&mut self, dir: PathBuf) {
+        self.load_saved_fractalstyler();
+        self.tools.fractalstyler.set_styles_dir(dir.clone());
+        self.update_state(move |state| state.fractalstyler_dir = Some(dir));
+    }
+
+    /// Save the pinned style files in `state.json`.
+    pub(in crate::app) fn save_fractalstyler_pins(&mut self) {
+        let pinned = self.tools.fractalstyler.pinned.clone();
+        self.update_state(move |state| state.fractalstyler_pinned = Some(pinned));
     }
 
     /// Navigate to a 1-based line in the active main editor document (helper for Open in Editor).

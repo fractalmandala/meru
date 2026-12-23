@@ -230,8 +230,28 @@ impl App {
         for dock in Dock::ALL {
             if self.has_aux_tabs_in(dock) && self.terminal.dock(dock).open {
                 self.ensure_terminal_dock_group(dock);
+                self.select_fixed_tab_if_blank(dock);
             }
         }
+    }
+
+    /// An open panel that has no terminal and shows no tab (its last terminal closed) shows one of
+    /// its fixed tool tabs, without moving the focus: the Agent tab on the right, else the first.
+    pub(in crate::app) fn select_fixed_tab_if_blank(&mut self, dock: Dock) {
+        use crate::app::tools::ToolKind;
+        if self.terminal.dock_has_tabs(dock) || self.shown_aux_tab_in(dock).is_some() {
+            return;
+        }
+        let tools: Vec<ToolKind> = ToolKind::TAB_ORDER
+            .into_iter()
+            .filter(|&kind| self.aux_tab_dock(kind.aux_tab()) == dock)
+            .collect();
+        let Some(&kind) = tools.first() else {
+            return;
+        };
+        self.hide_aux_tab(dock);
+        self.tools.dock_mut(kind).in_panel = true;
+        self.init_tool_state(kind);
     }
 
     /// 把正在看的面板终端移到当前编辑器窗格，shell 和拆分状态不变。

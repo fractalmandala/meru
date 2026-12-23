@@ -489,6 +489,10 @@ pub enum Action {
     ToggleTerminalPanel,
     /// 展开或收起另一侧的停靠面板。
     ToggleOtherTerminalPanel,
+    /// Show or hide the right panel, whatever it holds (⌘⌥B).
+    ToggleRightPanel,
+    /// Show or hide the bottom panel, whatever it holds (⌘J).
+    ToggleBottomPanel,
     /// 启用终端模块；模块关闭时列出，使内置终端可以从命令面板找到。
     EnableTerminal,
     /// 运行当前选中的配置；运行中时重新运行。

@@ -109,8 +109,32 @@ fn vscode_linux_navigation_and_f13_to_f24_parse_roundtrip() {
         vec![parse_spec("shift+alt+a").unwrap()]
     );
     assert_eq!(
-        bindings_of(&mac_vs, Action::ToggleTerminalPanel),
+        bindings_of(&mac_vs, Action::ToggleBottomPanel),
         vec![parse_spec("cmd+j").unwrap()]
+    );
+    assert_eq!(
+        bindings_of(&mac_vs, Action::ToggleRightPanel),
+        vec![parse_spec("alt+cmd+b").unwrap()]
+    );
+    // The two panel keys belong to the panel commands only (sprint 004, B11 and B12).
+    for spec in ["cmd+j", "alt+cmd+b"] {
+        let key = parse_spec(spec).unwrap();
+        let owners: Vec<Action> = (mac_vs.iter())
+            .filter(|b| (b.first, b.second) == key)
+            .map(|b| b.action)
+            .collect();
+        assert!(
+            owners
+                .iter()
+                .all(|a| matches!(a, Action::ToggleBottomPanel | Action::ToggleRightPanel)),
+            "{spec} also belongs to {owners:?}"
+        );
+    }
+    assert!(bindings_of(&mac_vs, Action::ToggleTerminalPanel).is_empty());
+    assert!(bindings_of(&mac_vs, Action::ToggleOtherTerminalPanel).is_empty());
+    assert_eq!(
+        bindings_of(&mac_vs, Action::MarkdownMathBlock),
+        vec![parse_spec("ctrl+cmd+m").unwrap()]
     );
     let win_vs = Custom::default().apply(Preset::VsCode, Os::Windows);
     assert_eq!(

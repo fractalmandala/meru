@@ -103,7 +103,10 @@ impl App {
                 }
                 // 单按 Ctrl 的开关面板键（Ctrl+J）在程序里是换行：终端应用优先时交给程序。
                 if application
-                    && action == Action::ToggleTerminalPanel
+                    && matches!(
+                        action,
+                        Action::ToggleTerminalPanel | Action::ToggleBottomPanel
+                    )
                     && control_char(binding.first)
                 {
                     return false;
@@ -174,6 +177,8 @@ fn terminal_reserved(action: Action) -> bool {
         Action::ToggleTerminal
             | Action::ToggleTerminalPanel
             | Action::ToggleOtherTerminalPanel
+            | Action::ToggleRightPanel
+            | Action::ToggleBottomPanel
             | Action::MoveTerminalToOtherDock
             | Action::NewTerminal
             | Action::NewEditorTerminal

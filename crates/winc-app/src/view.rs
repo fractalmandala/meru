@@ -47,6 +47,7 @@ mod shaped;
 mod status;
 mod suggest;
 mod terminal;
+pub(crate) use terminal::fixed_tab_icon_only;
 mod tools;
 mod tooltip;
 mod workspace;

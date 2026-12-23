@@ -10,6 +10,7 @@ mod grid;
 mod list;
 mod powerline;
 mod tabs;
+pub(crate) use tabs::{aux_label, fixed_tab_icon_only};
 
 use grid::*;
 

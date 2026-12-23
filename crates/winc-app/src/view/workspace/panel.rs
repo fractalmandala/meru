@@ -936,34 +936,12 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
             let dock = crate::app::terminal::Dock::Other;
             let label = aux_panel_label(app, dock, app.terminal.other.open);
-            let action = Some(Action::ToggleOtherTerminalPanel);
+            let action = Some(side_panel_action(app.dock_right(dock)));
             Some((rect, with_key(label, action)))
         }
-        Hover::Status(item @ crate::app::StatusItem::OklchLab) => {
-            let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
-            Some((rect, with_key(t!("cmd-toggle-oklch-lab"), Some(Action::ToggleOklchLab))))
-        }
-        Hover::Status(item @ crate::app::StatusItem::Hungnotes) => {
-            let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
-            Some((rect, with_key(t!("cmd-toggle-hungnotes"), Some(Action::ToggleHungnotes))))
-        }
-        Hover::Status(item @ crate::app::StatusItem::Fractalstyler) => {
-            let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
-            Some((
-                rect,
-                with_key(t!("cmd-toggle-fractalstyler"), Some(Action::ToggleFractalstyler)),
-            ))
-        }
-        Hover::Status(item @ (crate::app::StatusItem::Problems | crate::app::StatusItem::ProblemsToggle)) => {
+        Hover::Status(item @ crate::app::StatusItem::Problems) => {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
             Some((rect, with_key(t!("cmd-toggle-problems"), Some(Action::ToggleProblems))))
-        }
-        Hover::Status(item @ crate::app::StatusItem::Chat) => {
-            let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
-            Some((
-                rect,
-                with_key(t!("cmd-toggle-chat"), Some(Action::ToggleChat)),
-            ))
         }
         Hover::Status(item @ crate::app::StatusItem::GitPanel) => {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
@@ -1467,5 +1445,14 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             }
         }
         _ => None,
+    }
+}
+
+/// The show-or-hide command of the panel on one side: ⌘⌥B on the right, ⌘J at the bottom.
+pub(crate) fn side_panel_action(right: bool) -> Action {
+    if right {
+        Action::ToggleRightPanel
+    } else {
+        Action::ToggleBottomPanel
     }
 }

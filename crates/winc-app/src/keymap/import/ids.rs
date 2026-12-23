@@ -599,13 +599,10 @@ const IDS: &[(Action, &[&str], &[&str])] = &[
         &["ActivateTerminalToolWindow"],
         &["workbench.action.terminal.toggleTerminal"],
     ),
+    (ToggleTerminalPanel, &["HideActiveWindow"], &[]),
+    (ToggleBottomPanel, &[], &["workbench.action.togglePanel"]),
     (
-        ToggleTerminalPanel,
-        &["HideActiveWindow"],
-        &["workbench.action.togglePanel"],
-    ),
-    (
-        ToggleOtherTerminalPanel,
+        ToggleRightPanel,
         &[],
         &["workbench.action.toggleAuxiliaryBar"],
     ),
