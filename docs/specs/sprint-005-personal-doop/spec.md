@@ -1,5 +1,5 @@
 ---
-title: A personal Doop in its own window, started from Meru
+title: Meru Canvas, a personal Doop built into Meru
 type: spec
 sprint: "005"
 backlog: X-01
@@ -8,116 +8,140 @@ created: 2026-12-24
 updated: 2026-12-24
 ---
 
-# A personal Doop in its own window, started from Meru
+# Meru Canvas, a personal Doop built into Meru
 
 ## Product
 
 ### Summary
 
-Doop is an open-source design canvas. Its frames are real HTML, and agents edit them through an MCP server. This sprint makes a personal, local, single-user copy of Doop at `/Users/amrit/fractaldesign/apps/doop`, opens it in the Doop desktop app as a second window, and lets Meru start it. It is the first of three sprints. Sprint 006 (X-02) keeps the frames of a canvas as HTML files that Meru syncs both ways, so Meru's agent edits designs with the same file tools that it uses for code, and it puts a chat panel in the Doop window that is the same session as Meru's Agent tab. Sprint 007 (X-03) converts code to design and design to code, for Svelte and for Rust GPUI. No MCP server is used: the user decided on 2026-12-24 that the one agent works through files.
+Meru and the user's personal copy of Doop become one product. Doop is an open-source design canvas, and its frames are real HTML. This sprint makes the personal copy at `/Users/amrit/fractaldesign/apps/doop` a single-user, local, part of Meru: Meru starts it, shows it in a second Meru window, gives it Meru's look, keeps its data with Meru's data, and stops it when Meru quits. It is the first of three sprints. Sprint 006 (X-02) keeps the frames as HTML files in the project, synced both ways, and puts the same agent session in both windows. Sprint 007 (X-03) converts code to design and design to code, for Svelte and for Rust GPUI.
+
+The user decided on 2026-12-24: Meru and the personal Doop are one unit. The canvas window is a Meru window, not the Doop desktop app. One agent works in both windows through files, so Doop needs no MCP server.
 
 ### Terms
 
 - Personal Doop: the copy of Doop in `apps/doop`, with its own git repository. Upstream is `kgoedecke/doop` 0.19.0, under the AGPL-3.0 license.
-- Doop server: the Node process of the personal Doop. It serves the web app, the API, and the live updates on one port.
-- Doop window: the Doop desktop app (a Tauri shell with Chromium) that shows the Doop server.
-- Owner: the one user of the personal Doop.
+- Canvas server: the Node process of the personal Doop. It serves the web app, the API, and the live updates.
+- Canvas window: the second Meru window that shows the canvas.
+- Project canvas: the Doop canvas that belongs to one Meru project folder.
 
 ### Behavior
 
-#### Part A: the personal Doop (in `apps/doop`)
+#### Part A: one app, one lifecycle
 
-1. The Doop server listens only on `127.0.0.1`, port 4400. Another computer on the network cannot reach it.
-2. The Doop server keeps its data (database, uploads) in `apps/doop/data`. Git ignores this folder.
-3. At the first start, the Doop server makes one owner account. The owner never sees a sign-in form, a sign-up form, or a password. Opening the app on `127.0.0.1` signs the owner in.
-4. The sign-in in B3 works only from this computer. A request from any other host gets no session.
-5. Doop's own agent is gone: no prompt bar, no agent chat, no agent cards or roles, no model accounts, no "connect a model" settings, and no server code that calls a model to design. Comments with an `@mention` do not start a design.
-6. Multiplayer is gone: no share dialog, no share links, no guest links, no invites, no other people's cursors or avatars, no follow mode, no team or seat settings, no plans or billing, no admin or community pages, and no email. Live updates of the owner's own canvas stay: a change by an external agent shows in the window at once, as a stream.
-7. The integrations are gone: Slack, Linear, Meta Ads, the PostHog insights integration, automations, and the Integrations page.
-8. The cloud parts are off: no analytics, no mail, no object storage, no durable actors, no desktop update check. With no environment variables set, the Doop server and the window contact no host other than `127.0.0.1`, at start and while the owner edits a canvas. Features that need an outside service (stock photos, logos, web import) show that they are not available. They do not fail silently.
-9. These stay and work: the canvas editor, frames, pages, prototypes and Play, comments, layers, style guides and design memory, frame versions, exports (PNG, JPG, PDF), and frame screenshots through the local Chrome.
-9a. The MCP server (`/mcp`), its OAuth and consent pages, the `.well-known` documents, the Connect AI dialog, the editor and browser extensions, and the `doop` command-line tool are gone. One agent works through files (sprint 006), so Doop needs no agent protocol of its own.
-10. The frame API (`/api/v1/frames/...` and `/api/v1/canvases/.../frames`, with `If-Match` against lost updates) and the frame screenshot route stay. At start, the Doop server writes a local key to `data/local-key`, readable only by the owner. A request with that key in `Authorization: Bearer <key>` from `127.0.0.1` can read and write frames, and the change shows live in the Doop window. Meru uses this in sprint 006. The settings page for agent keys is gone.
-11. Settings shows only what applies to one local user: appearance and the parts of the account that still work.
-12. The checks of the copy pass: `bun run typecheck`, `bun run lint`, and `bun run test`. Tests of removed features are removed with them.
-13. `apps/doop/NOTICE` (or the README) says that this is a personal copy of Doop under the AGPL-3.0 license, where it came from, and what was removed.
+1. The user never starts, stops, or signs in to Doop. Meru does it.
+2. Meru starts the canvas server when the canvas window opens for the first time in a Meru session. Meru does not start it before that, so a Meru session that never shows the canvas uses no extra memory.
+3. The canvas server listens only on `127.0.0.1`, on a free port that Meru picks. Another program that holds a port never blocks the start.
+4. When the last Meru window closes, or the user quits Meru (⌘Q), the canvas server stops. If Meru stops without cleanup (a crash or a force quit), the canvas server notices within a few seconds and stops too. No canvas server stays behind.
+5. While the canvas server starts, the canvas window shows "Starting the canvas…" in Meru's style. If the start fails (Node missing or too old, the copy not found, the server exits), the canvas window shows the error and the last lines of the server log, with Try Again.
+6. If the canvas server stops while Meru runs, the canvas window says so and offers Restart. Unsaved work is not lost, because Doop saves each change as it happens.
 
-#### Part B: the Doop window
+#### Part B: one window family
 
-14. The Doop desktop app is built from `apps/doop/desktop` for macOS (the Chromium shell) with its address set to the personal Doop server.
-15. The Doop window opens straight on the owner's canvases. It shows no server chooser and no sign-in.
-16. The Doop window does not update itself and does not open `doop.design`.
-17. If the Doop server is not running when the window opens, the window says so and offers Try Again.
+7. "Canvas: Open" in the Command Palette, in the View menu, and the shortcut ⌘⇧D open the canvas window, or bring it to the front.
+8. The canvas window is a Meru window: it is in the Window menu, ⌘` moves between it and the code windows, ⌘W closes it, and ⌘Q quits Meru with all its windows. There is one Dock icon.
+9. Meru remembers the size and position of the canvas window, and whether it was open. If it was open when Meru quit, it opens again at the next start.
+10. Meru's menu commands work while the canvas window is in front: the Command Palette, Quick Open, Settings, ⌘⌥B, ⌘J, and the others in the menus. Keys that the canvas uses itself (for example ⌘Z, ⌘C, ⌘V, the tool keys, and Delete) go to the canvas when the canvas has the focus.
+11. A command that needs a code window (for example Quick Open) brings the code window of the same project to the front and runs there.
 
-#### Part C: Meru starts Doop
+#### Part C: one project, one canvas
 
-18. The Command Palette in Meru has "Doop: Open". It starts the Doop server if it does not answer, waits until it answers, and then opens the Doop window. If the Doop window is open already, it comes to the front.
-19. The Doop server that Meru starts keeps running when Meru quits, so the Doop window keeps working. "Doop: Stop Server" in the Command Palette stops it.
-20. Meru finds the personal Doop at `/Users/amrit/fractaldesign/apps/doop` and the Doop app at the path of the built `.app`. The configuration key `doop.path` in Meru's `config.json` can change the first one.
-21. While the Doop server starts, the Meru status bar shows "Starting Doop…". If the start fails (for example, Node is missing, or the port is taken by another program), Meru shows the error with the last lines of the server log.
-22. Meru never starts a second Doop server when one already answers on port 4400.
+12. Each Meru project folder has one project canvas. The first time the user opens the canvas window for a project, Meru makes its canvas, named after the folder. After that, the same canvas opens.
+13. When the user switches to a code window of another project and opens the canvas window, it shows the canvas of that project.
+14. Meru keeps the link between a project folder and its canvas in its own state. Moving or renaming the folder on disk loses the link; the old canvas stays in the canvas list of the canvas window.
+15. The canvas window can still show the list of all canvases, so the user can open any canvas.
 
-**Open question:** B19 keeps the Doop server running after Meru quits. The other choice is to stop it with the last Meru window, but then the Doop window loses its server. The proposed answer is B19.
+#### Part D: one look
+
+16. The canvas window follows Meru's light or dark mode, and changes at once when Meru's mode changes.
+17. The title bar of the canvas window has Meru's style and shows "Canvas — <project name>".
+
+#### Part E: one data home
+
+18. The canvas server keeps its database and uploads in `~/Library/Application Support/meru/doop`. The folder `apps/doop/data` is not used.
+19. Nothing of the canvas data goes into the project folder in this sprint. (Sprint 006 adds the frames as HTML files.)
+
+#### Part F: the personal Doop (in `apps/doop`)
+
+20. Only Meru can sign in. Meru gives the canvas server a secret at start. The canvas window opens a sign-in address with that secret, and the server signs the one owner in. Another program on the computer that does not know the secret gets no session. The owner never sees a sign-in form, a sign-up form, or a password.
+21. Doop's own agent is gone: no prompt bar, no agent chat, no agent cards or roles, no model accounts, no "connect a model" settings, and no server code that calls a model to design. Comments with an `@mention` do not start a design.
+22. Multiplayer is gone: no share dialog, no share links, no guest links, no invites, no other people's cursors or avatars, no follow mode, no team or seat settings, no plans or billing, no admin or community pages, and no email. The live updates of the owner's own canvas stay.
+23. The integrations are gone: Slack, Linear, Meta Ads, the PostHog insights integration, automations, and the Integrations page.
+24. The agent protocols are gone: the MCP server (`/mcp`), its OAuth and consent pages, the `.well-known` documents, the Connect AI dialog, the editor and browser extensions, and the `doop` command-line tool.
+25. The cloud parts are off: no analytics, no mail, no object storage, no durable actors, no desktop update check. The canvas server and the canvas window contact no host other than `127.0.0.1`, at start and while the owner edits. Features that need an outside service (stock photos, logos, web import) say that they are not available. They do not fail silently.
+26. The Doop desktop app (`apps/doop/desktop`) is removed from the copy.
+27. These stay and work: the canvas editor, frames, pages, prototypes and Play, comments, layers, style guides and design memory, frame versions, exports (PNG, JPG, PDF), and frame screenshots through the local Chrome.
+28. The frame API stays for Meru (sprint 006): `/api/v1/frames/...` and `/api/v1/canvases/.../frames`, with `If-Match` against lost updates, and the frame screenshot route. It accepts the secret of B20 as `Authorization: Bearer <secret>`, from `127.0.0.1` only.
+29. The checks of the copy pass: `bun run typecheck`, `bun run lint`, and `bun run test`. Tests of removed features are removed with them.
+30. `apps/doop/NOTICE` says that this is a personal copy of Doop under the AGPL-3.0 license, where it came from, and what was removed.
 
 ## Technicals
 
 ### Context
 
-Paths are in `apps/doop` unless the path says otherwise. The copy is commit `b974eb1` (upstream 0.19.0). Node is now 26.15.1 (Homebrew), as Doop requires. `bun install` passes.
+Paths in `apps/doop` unless the path says otherwise. The copy is commit `b974eb1` (upstream 0.19.0). Node is 26.15.1 (Homebrew), as Doop requires. `bun install` passes.
 
-- Server start: `server/index.ts`. Routes: `server/app.ts:createApp`. Event handlers: `server/wiring.ts`. MCP tools: `server/mcp.ts:79-99`. Integrations: `server/extensions.ts:166-173` and `src/integrations/index.tsx:119-124`.
-- Doop's agent: `server/resident*`, the model-account and custom-agent files, `routes/cards.ts`, `routes/modelAccounts.ts`. `server/actions/effects.ts:68-74` `kickResident()` starts it. In the browser: `PromptBar.tsx`, `AgentChat.tsx`, `ModelAccount.tsx`, the Agent pane of `src/pages/Settings.tsx`. `compactResident.ts` is frame storage and stays. `actions/tasks.ts`, `taskLog.ts`, `realtime/presence.ts:agentTouch` stay, because external MCP agents use them.
-- Multiplayer: the live update layer `server/realtime/*` stays. `presence.ts`, the access checks, and the workspace tables stay (one owner, one workspace). The edges go: `canvasShares.ts`, `canvasPeople.ts`, `routes/canvasMembers.ts`, `commentNotifications.ts`, `mailer.ts`, `billing.ts`, `admin.ts`, `community.ts`, guest links (`realtime/join.ts:82-149`, `App.tsx:182-196`), and in the browser `ShareModal`, `PeerAvatars`, `Cursors`, `FollowFrame`, the workspace team dialogs, and the plan pages.
-- Integrations: delete the extension lines and the folders `server/linear`, `server/slack`, `server/posthog`, and their browser folders. `server/meta.ts` is used by `integrations.ts` and `automations.ts`, which go too. Pages `Integrations`, `Automations`, `AutomationEditor` (`App.tsx:240-247`) and their rail items go.
-- Cloud: the actors code stays dormant (20 core files import it, and it is off without `DURABLE_ACTORS_CONTROL_PLANE_URL`). `server/analytics.ts:capture` and `src/lib/posthog` become functions that do nothing. Storage stays on disk without `BUCKET`. The update feed at `index.ts:40-46` goes.
-- Sign-in: better-auth with email and password (`server/auth.ts:501`). There is no mode without sign-in. `scripts/local/index.ts` and `src/lib/localSignIn.ts` show how a local session is made.
-- Desktop: macOS uses `desktop/src-tauri-chromium` (Tauri 3 alpha with Chromium), built with `bun run build:chromium`. `DOOP_APP_URL` sets the address at build time (`src-tauri/src/main.rs:104-107`). The address must also be in `remote.urls` in `src-tauri/capabilities/default.json`. The first build downloads Chromium (large).
-- MCP and keys: `POST /mcp` (`server/mcp/http.ts`, tools in `server/mcp/tools/*`) goes. Bearer keys (`dpk_…`) are checked in `server/mcp/http.ts:82-93` and for `/api/v1` by the same key table (`server/agentKeys.ts`, `createAgentKey` at `:61`). The frame endpoints of `/api/v1` are listed in `docs/cli.md:199-229`. The built-in tools behind `get_frame_screenshot` (`puppeteer-core`) stay for the screenshot route.
-- Meru: the Design engine already starts a Node child process and waits for its answer (`engine/orchestrator/dev.ts:startDevServer`). Commands are actions in `crates/winc-app/src/keymap/action.rs`.
+- Doop server start: `server/index.ts`. Routes: `server/app.ts:createApp`. Events: `server/wiring.ts`. Integrations: `server/extensions.ts:166-173`, `src/integrations/index.tsx:119-124`. Data folder: under the working folder (`data/`).
+- Doop's agent: `server/resident*`, model accounts, custom agents, `routes/cards.ts`, `routes/modelAccounts.ts`. `server/actions/effects.ts:68-74` `kickResident()` starts it. Browser: `PromptBar.tsx`, `AgentChat.tsx`, `ModelAccount.tsx`, the Agent pane of `src/pages/Settings.tsx`. `compactResident.ts` is frame storage and stays. `actions/tasks.ts`, `taskLog.ts`, and `realtime/presence.ts` stay because other code uses them.
+- Multiplayer: `server/realtime/*` (the live updates), `presence.ts`, the access checks, and the workspace tables stay (one owner, one workspace). The edges go: `canvasShares.ts`, `canvasPeople.ts`, `routes/canvasMembers.ts`, `commentNotifications.ts`, `mailer.ts`, `billing.ts`, `admin.ts`, `community.ts`, guest links (`realtime/join.ts:82-149`, `App.tsx:182-196`), and in the browser `ShareModal`, `PeerAvatars`, `Cursors`, `FollowFrame`, the team dialogs, and the plan pages.
+- Integrations: the extension lines and the folders `server/linear`, `server/slack`, `server/posthog` and their browser folders; `server/meta.ts`, `integrations.ts`, `automations.ts`; pages at `App.tsx:240-247` and their rail items.
+- Agent protocols: `server/mcp*`, `routes/mcp.ts`, the consent routes, `cli/`, `vscode-extension/`, `cursor-plugin/`, `claude-extension/`, `chatgpt-plugin/`, `chrome-extension/`, the Connect AI dialog. The `/api/v1` frame endpoints check bearer keys through `server/agentKeys.ts`.
+- Cloud: the actors code stays dormant (20 core files import it, and it is off without `DURABLE_ACTORS_CONTROL_PLANE_URL`). `server/analytics.ts:capture` and `src/lib/posthog` become functions that do nothing. Storage stays on disk without `BUCKET`.
+- Sign-in: better-auth with email and password (`server/auth.ts:501`). `scripts/local/index.ts` and `src/lib/localSignIn.ts` show how a local session is made.
+- Meru: `crates/winc-app/src/macos/webview.rs` hosts a `WKWebView` in a winit window (`DesignWebView`: `new`, `set_frame`, `load_url`, `eval_js`, script messages to Rust). `crates/meru-design/src/node.rs` finds Node (`resolve_node`) and the engine folder (`resolve_engine_dir`: explicit path, `MERU_ENGINE_DIR`, `Contents/Resources/engine`, the source checkout). `meru-design/src/client.rs:35-60` starts Node in its own process group. Window menu: `crates/winc-app/src/macos/window_menu.rs`. Light and dark: Meru's theme mode in `winc-config`.
 
 ### Proposed changes
 
-1. Doop, sign-in: at boot, make sure the owner account exists (`auth.api.signUpEmail`, a random password kept in `data/`). Add `GET /local/auto`, loopback only, which signs the owner in on the server, passes the session cookie, and goes to `/`. The sign-in page goes to `/local/auto` on loopback. Bind the server to `127.0.0.1`.
-2. Doop, removal in this order, with `bun run typecheck` after each step: stub `kickResident`, `capture`, and `posthog`, then unmount the routes and browser pages, then delete the files that `knip` reports as unused, then remove the tables that only removed code uses, with a new migration.
-3. Doop, desktop: build the Chromium shell with `DOOP_APP_URL=http://127.0.0.1:4400`, the address in `remote.urls`, and no updater. The build stays in `desktop/` (the owner installs it).
-3a. Doop, local key: at boot, make or read one key for the owner with `createAgentKey`, write its plain value to `data/local-key` with mode `0600`, and accept keys on `/api/v1` from loopback only. Unmount `/mcp`, the MCP consent routes and `.well-known`, and delete `server/mcp*`, `cli/`, `vscode-extension/`, `cursor-plugin/`, `claude-extension/`, `chatgpt-plugin/`, `chrome-extension/`, and the Connect AI dialog, after the type check shows what still uses them.
-4. Doop, scripts: `bun run personal` builds the web app and starts the server in production mode on `127.0.0.1:4400`.
-5. Meru: a new module `crates/winc-app/src/app/doop.rs` with `DoopOpen` and `DoopStopServer` actions. It checks `http://127.0.0.1:4400/api/locale-config`, starts `bun run personal` in `doop.path` as a detached process with its log in `data/server.log`, and opens the app with `open -a`. A new `doop.path` key in `winc-config`.
+1. Doop, start contract: the canvas server reads `MERU_DOOP_PORT`, `MERU_DOOP_DATA` (data folder), `MERU_DOOP_SECRET`, and `MERU_PARENT_PID` from its environment. It binds `127.0.0.1:<port>`, keeps data in the data folder, and exits when the parent process is gone (checked every 2 seconds, as the Design engine's wrapper does).
+2. Doop, sign-in: at boot, make sure the owner account exists (`auth.api.signUpEmail`, random password stored in the data folder). `GET /meru/sign-in?secret=…` checks the secret, signs the owner in on the server, sets the session cookie, and goes to the page in `next`. The secret is also a bearer key for `/api/v1`. All of it answers only on loopback.
+3. Doop, theme: `GET /meru/theme?mode=light|dark` is not needed: Meru calls `window.__meru.setMode(mode)` with `eval_js`, and a small module in the web app sets Doop's theme. The web app sends `ready`, `key`, and `title` messages to Meru through `window.webkit.messageHandlers.meruCanvas`.
+4. Doop, removal in this order, with `bun run typecheck` after each step: stub `kickResident`, `capture`, and `posthog`; unmount the routes and browser pages; delete what `knip` reports as unused; remove tables that only removed code used, with a new migration; delete `desktop/` and the agent-protocol folders.
+5. Doop, build: `bun run build` makes the web app, and the server serves it in production mode. Meru starts `node server/index.ts` with `NODE_ENV=production` in the Doop folder.
+6. Meru, a new crate `meru-canvas`: finds the Doop folder (config key `canvas.doopPath`, then `MERU_DOOP_DIR`, then `Contents/Resources/doop`, then `/Users/amrit/fractaldesign/apps/doop`), finds Node with `meru-design`'s `resolve_node`, picks a free port, makes the secret, starts the server in its own process group, waits for `/api/locale-config`, keeps the last 200 log lines, and kills the group on drop.
+7. Meru, `crates/winc-app/src/app/canvas.rs`: the canvas window. It is a winit window that holds one `WKWebView` (the same host as `DesignWebView`) filling the window. It handles `CanvasOpen`, the window state in `state.json`, the project-to-canvas map in `state.json` (`canvasByProject`), the mode change, and the script messages. Keys: the web app forwards a key that has the Command key and that Doop does not use, as a `key` message, and Meru runs the action that its keymap gives.
+8. Meru, actions and menus: `CanvasOpen` (⌘⇧D, View menu, Command Palette). The Window menu lists the canvas window.
 
 ### Risks and mitigations
 
-- Removing code from a 2,600-file project can break parts that stay. The order in step 2, the type checks, `knip`, and the full test suite catch most of it. The live check walks every kept feature of B9.
-- The first desktop build downloads Chromium and compiles Rust. It runs with `nice` and two jobs, as Meru's builds do. The size of `desktop/` build output is measured and written in the report.
-- AGPL-3.0: the personal Doop stays a separate program that Meru starts. Meru does not include Doop code. If the copy is published one day, its source must be published too.
+- Removing code from a 2,600-file project can break parts that stay. The order in step 4, the type checks, `knip`, and the full test suite catch most of it. The live check walks every kept feature of B27.
+- Two kinds of windows in one winit event loop: the canvas window has no CPUI drawing. Every place in Meru that assumes "a window is a code window" must skip it. The tests cover the window list, ⌘`, and quit.
+- Key routing between `WKWebView` and Meru can swallow or double a key. B10 and B11 are in the live check, key by key.
+- AGPL-3.0: Doop stays a separate program that Meru starts. If Meru is published with Doop packed inside, the personal Doop's source must be published too.
 
 ### Testing and validation
 
-No test uses mocks. Tests run the real server with a real database in a temporary folder.
+No test uses mocks. Doop tests run the real server with a real database in a temporary folder. Meru tests start the real canvas server from `apps/doop`.
 
 | Behavior | Check |
 | --- | --- |
-| B1, B4 | A test starts the server and checks that it listens only on `127.0.0.1`, and that `/local/auto` refuses a request with another host. |
-| B3 | A test starts a fresh server and opens `/`: it gets a session without a form. |
-| B5 to B7, B11 | Tests check that the removed routes answer 404. A browser test (Playwright, already in the project) opens the canvas page and checks that the prompt bar, the share button, the avatars, and the Integrations item are not there. |
-| B8 | The server runs with no environment variables while a network watcher records outgoing connections during start and a canvas edit. Only `127.0.0.1` is allowed. |
-| B9, B9a, B10 | A test reads `data/local-key`, writes a frame through `/api/v1` with `If-Match`, and checks that a connected browser receives it. Another test checks that `/mcp` answers 404, and that the key is refused from a non-loopback address. |
-| B12 | `bun run typecheck`, `bun run lint`, `bun run test`. |
-| B18 to B22 | Meru unit tests for the answer check and for "no second server". The start itself is in the live check. |
+| B1 to B4, B18 | `meru-canvas` tests: start the real server on a free port with a temporary data folder, wait for the answer, check `127.0.0.1` only, drop the handle and check the process group is gone, kill the parent of a server started by a helper process and check the server stops. |
+| B5, B6 | A test with a wrong Doop folder, and a test that kills the server, check the error state and the log lines. |
+| B7, B8, B9, B11, B13 | Meru tests with the real app state: the action, the window list, the saved window state, and the project map. |
+| B12, B14 | A test opens the canvas for a folder twice and gets the same canvas id. |
+| B16, B17 | A test changes the mode and reads Doop's theme back with `eval_js`. |
+| B20, B28 | Doop tests: sign-in with the right secret, with a wrong secret, and from a non-loopback address. A frame write through `/api/v1` with the secret, and a browser test that sees it live. |
+| B21 to B26 | Tests check that the removed routes answer 404. A Playwright test checks that the prompt bar, share, avatars, Integrations, and Connect AI are not on the canvas page. |
+| B25 | The server runs while a watcher records outgoing connections during start and a canvas edit. Only `127.0.0.1` is allowed. |
+| B29 | `bun run typecheck`, `bun run lint`, `bun run test`. Meru: the program's Rust checks for the changed crates. |
 
-Live check L1:
+Live check L1, in the real Meru window, with the user's real configuration:
 
-1. In Meru, run "Doop: Open". The status bar shows "Starting Doop…", then the Doop window opens on the canvases, with no sign-in.
-2. Make a canvas, draw a frame, edit text, add a page, and export a PNG.
-3. Look for the prompt bar, share, avatars, integrations, and plans. None are there.
-4. With `curl` and the key in `apps/doop/data/local-key`, write new HTML into a frame through `/api/v1`. The frame changes in the open window.
-5. Run "Doop: Open" again. The window comes to the front, and no second server starts.
-6. Quit Meru. The Doop window keeps working. Start Meru and run "Doop: Stop Server". The window shows that the server is not running.
+1. Open `apps/fracta` in Meru. Press ⌘⇧D. The canvas window opens, shows "Starting the canvas…", then a canvas named "fracta", with no sign-in.
+2. Draw a frame, edit text, add a page, and export a PNG.
+3. Look for a prompt bar, share, avatars, integrations, Connect AI, and plans. None are there.
+4. Press ⌘`: the code window comes to the front. Press it again: the canvas window comes back.
+5. In the canvas window, press ⌘⇧P (Command Palette) and ⌘P (Quick Open). Press ⌘Z after an edit: the canvas undoes it.
+6. Switch Meru to light mode and back. The canvas follows.
+7. Close the canvas window and open it again: the same canvas, the same place.
+8. Quit Meru with ⌘Q. Run `pgrep -fl "server/index.ts"`: nothing of the canvas server remains. Start Meru: the canvas window opens again, because it was open at quit.
 
 ### Parallelization
 
-Part A is the large part. One agent does the removal in the order of step 2, because each step depends on the type check of the step before. The desktop build (Part B) can run at the same time, because it depends only on the address. Meru's part (Part C) can run at the same time too, because it only needs the address and the start command.
+Part F (inside `apps/doop`) and the Meru parts (A to E) touch different repositories. One agent does Part F in the order of step 4. The Meru parts are done in sequence by a second agent: `meru-canvas`, then the window, then the commands, theme, and project map. They meet at the start contract of step 1 and the sign-in route of step 2, which come first.
 
 ### Follow-ups
 
-- Sprint 006 (X-02): the frames of a canvas as HTML files in a project folder, synced both ways by Meru, a screenshot of a frame as a file for the agent, and a chat panel in the Doop window that is the same session as Meru's Agent tab.
-- Sprint 007 (X-03): code to design and design to code, for Svelte (with Fractalstyler) and for Rust GPUI. For Svelte, Meru captures the rendered component. For GPUI there is no page to capture, so the agent reads the Rust code and writes the frame, and writes GPUI code from a frame.
+- Sprint 006 (X-02): the frames of the project canvas as HTML files in the project, synced both ways; a frame screenshot as a file for the agent; the same agent session in a chat panel of the canvas window.
+- Sprint 007 (X-03): code to design and design to code, for Svelte (with Fractalstyler) and for Rust GPUI.
+- X-04: `cargo xtask dmg` packs the built personal Doop into `Meru.app/Contents/Resources/doop`, so one install has both. Until then, Meru starts the copy in `apps/doop`.
+- The canvas follows Meru's theme colors, not only light and dark.
