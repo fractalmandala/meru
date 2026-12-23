@@ -3,14 +3,14 @@ title: Agent chat with @ mentions
 type: spec
 sprint: "002"
 backlog: C-01
-status: draft
+status: approved
 created: 2026-12-23
 updated: 2026-12-23
 ---
 
 # Agent chat with @ mentions
 
-All code references are pinned to commit `00563ec`. References to `pi_chat_core` are to `/Users/amrit/fractaldesign/modules/pi-chat/crates/pi_chat_core`. That folder is not a Git repository, so its references give the file and the line only.
+All code references are pinned to commit `00563ec`. References to `pi_chat_core` give the file and the line in its source, `/Users/amrit/fractaldesign/modules/pi-chat/crates/pi_chat_core`. This sprint moves that crate into Meru at `crates/pi_chat_core`.
 
 ## Product
 
@@ -46,9 +46,16 @@ Start pi:
 5. B5. The chat folder is the open folder. Attached folders are not the chat folder. The agent can still read them through their paths.
 6. B6. Meru reads the login-shell environment for pi on a background thread. The interface does not stop during this read or during the start of pi.
 7. B7. While pi starts, the header shows "Starting pi…". The user can type in the composer, but Enter does not send. The text stays in the composer.
-8. B8. Meru reads the pi chat configuration from the file `pi-chat.json` in the Meru configuration folder (the folder of `config.json`). If the environment variable `MERU_PI_CHAT_SETTINGS` has a path, Meru reads that file instead. If the file is not there, Meru uses the defaults of `PiChatSettings`. Meru does not write this file in this sprint. Pi keeps its sessions, models, and keys in its own folder (`~/.pi/agent`), as the pi CLI does.
+8. B8. Meru reads the pi chat configuration from the file `pi-chat.json` in the Meru configuration folder (the folder of `config.json`). If the environment variable `MERU_PI_CHAT_SETTINGS` has a path, Meru reads that file instead. If the file is not there, Meru uses the defaults of `PiChatSettings`. Meru writes only the `access_mode` field of this file (B8a), and keeps the other fields as they are. Pi keeps its sessions, models, and keys in its own folder (`~/.pi/agent`), as the pi CLI does.
 
-   Open question: The default access mode of `PiChatSettings` is "Full access": the agent runs commands and edits files without a question. Proposed default: keep this default. A user who wants questions sets `"access_mode": "supervised"` in `pi-chat.json`, and B23 shows the questions.
+   Decision (user, 2026-12-23): The chat offers the three access modes of `pi_chat_core`, and "Full access" is the default.
+
+   B8a. The chat panel has an access mode picker. The picker shows three rows, each with an icon, a name, and a description:
+   - "Supervised": "Ask before commands and file changes".
+   - "Auto-accept edits": "Auto-approve edits, ask before other actions".
+   - "Full access": "Allow commands and edits without prompts".
+
+   A check mark shows the active mode. The default is "Full access". When the user selects a row, the new mode applies from the next tool call, without a pi restart. The guard extension reads the mode before each tool call. Meru saves the selected mode in `access_mode` of `pi-chat.json`, and the next start of Meru uses it.
 
 9. B9. If the window has no open folder, the chat panel shows "Open a folder to chat with the agent." There is no composer and no pi process. When the user opens a folder while the chat panel shows, Meru starts pi (B4).
 10. B10. If the open folder is on a remote host, the chat panel shows "Agent chat works only with local folders." Meru does not start pi.
@@ -113,7 +120,7 @@ Mentions:
     - The composer loses the focus, or the user clicks outside the list.
 39. B39. If no row matches, the list shows "No open file or project matches." Enter then closes the list and does not send. The next Enter sends the message (B12).
 
-    Open question: The other choice is that Enter sends the message at once when no row matches. Proposed default: close the list first, as written above, so that a mistyped query does not send a message.
+    Decision (proposed default, approved with the spec on 2026-12-23): close the list first, as written above, so that a mistyped query does not send a message.
 
 40. B40. Meru makes the rows when the list opens. A file that the user opens or closes while the list is open shows or goes the next time the list opens.
 41. B41. A reference is only text. The user can edit it or delete it as other text. Meru does not attach the content of the file. The agent reads the file from disk with its own tools. Unsaved changes in Meru are not in the file on disk, so the agent does not see them.
@@ -125,9 +132,9 @@ Behavior that must not change:
 44. B44. Design mode works as before. The Design tests and the `meru-design` tests pass.
 45. B45. A unit test never starts a real pi process. Meru starts pi only when the window has an event proxy, and the test windows (`App::for_test`) have none.
 
-Open question: Sprint size. The backlog says that C-01 splits into C-01a and C-01b if the spec shows that it is too large. The work adds one tool to the dock system (about 20 small edits in existing files) and two new files of about 600 lines each. Proposed default: keep one sprint. The implementation agent builds B1 to B30 first and the mentions (B31 to B42) second. If the user wants two sprints, C-01a is B1 to B30 with B43 to B45, and C-01b is B31 to B42.
+Decision (proposed default, approved with the spec on 2026-12-23): keep one sprint. The implementation agent builds B1 to B30 first and the mentions (B31 to B42) second. If the user wants two sprints, C-01a is B1 to B30 with B43 to B45, and C-01b is B31 to B42.
 
-Open question: Meaning of "projects". Proposed default: the folders of the workspace (the open folder and the attached folders), as B32 says. Another choice is to also list the Svelte projects that Design finds in the open folder (for example `fracta/ui`). That choice is not in this spec.
+Decision (proposed default, approved with the spec on 2026-12-23): the folders of the workspace (the open folder and the attached folders), as B32 says. Another choice is to also list the Svelte projects that Design finds in the open folder (for example `fracta/ui`). That choice is not in this spec.
 
 ## Technicals
 
@@ -158,9 +165,7 @@ Background work reaches the window through `UserEvent` (`crates/winc-app/src/app
 
 Dependency:
 
-1. In the workspace `Cargo.toml`, add `pi_chat_core = { path = "../../modules/pi-chat/crates/pi_chat_core" }` to `[workspace.dependencies]`. In `crates/winc-app/Cargo.toml`, add `pi_chat_core.workspace = true`. `Cargo.lock` changes. Do not change any file in the pi-chat module.
-
-   Open question: Path dependency or copy. Proposed default: a path dependency, because the program README names the module folder. The other choice is a copy of `pi_chat_core` in `crates/`. A copy builds without the module folder, but it does not get the fixes of the module.
+1. Move the crate `pi_chat_core` into Meru at `crates/pi_chat_core`, with its source, its tests, and its embedded extensions. From then on, it is Meru code. The workspace member list `crates/*` includes it. In the workspace `Cargo.toml`, add `pi_chat_core = { path = "crates/pi_chat_core" }` to `[workspace.dependencies]`. In `crates/winc-app/Cargo.toml`, add `pi_chat_core.workspace = true`. `Cargo.lock` changes. Add a line to `NOTICE` that says where the crate came from and that it has the MIT license. Do not change any file in the pi-chat module folder.
 
 New files:
 
@@ -194,7 +199,7 @@ Edits in existing files (the wiring for one more tool):
 
 The other tools use English text in their panels, and the chat panel does the same. Only the command title goes through Fluent.
 
-Open question: Program scope. The program README says that the chat code is in new chat files in `crates/winc-app`. The wiring needs the small edits of items 5 to 10 in existing files, also in `crates/winc-i18n`. Proposed default: these edits are in scope because the chat cannot show without them. They add match arms and list entries only.
+Decision (proposed default, approved with the spec on 2026-12-23): these edits are in scope because the chat cannot show without them. They add match arms and list entries only.
 
 ### Risks and mitigations
 
@@ -217,6 +222,7 @@ The unit tests are in the `tests` module of `app/tools/chat.rs` and in `app/snap
 | B6, B7, B11, B12, B14, B15, B16, B18, B28 | Real pi integration test R1. Live check L1 in the real Meru window. |
 | B27 | Snapshot test `chat_stops_on_folder_change`: opening another folder calls stop on the chat and clears it. Live check L1. |
 | B8 | Unit test `chat_settings_path_uses_env_override`: with `MERU_PI_CHAT_SETTINGS` set, the path is that value. Without it, the file name is `pi-chat.json` next to `config_path()`. |
+| B8a | Unit test `chat_access_mode_picker`: the picker rows have the three names and descriptions of B8a in that order. The default is Full access. Selecting "Supervised" writes `"mode": "supervised"` to `access.json` in the chat state folder and `"access_mode": "supervised"` to the settings file. Live check L1, step 7. |
 | B9, B10 | Unit test `chat_place_for_roots`: `None` gives `NoFolder`. A path from `winc_backend::virtual_path` gives `Remote`. A local temporary folder gives `Local`. |
 | B9, B20 | Snapshot test `chat_empty_states`: draw a frame with no root and make sure that the hit areas contain no composer. Draw a frame with a local root and an empty transcript, and make sure that the composer hit area is there. |
 | B13 | Unit test `chat_composer_keys`: Shift+Enter puts `\n` in the composer and does not call send. |
@@ -243,13 +249,13 @@ Real pi integration test R1. This test runs the real `pi` binary in RPC mode thr
 MERU_CHAT_TEST_MODEL=<provider/model> nice -n 10 cargo test -j 2 -p winc-app --lib chat_real_pi -- --ignored --nocapture
 ```
 
-The orchestrator gives the model. If `MERU_CHAT_TEST_MODEL` is not set, the test fails with a message that names the variable. The test does not use the default model of the pi settings, because that model can be offline. The test makes a new temporary folder as the chat folder, with two small files, `notes.md` and `src/a.ts`. Each file holds one unique word. The test then does these steps:
+The model for this sprint is `anthropic/claude-opus-5-5`. If `MERU_CHAT_TEST_MODEL` is not set, the test fails with a message that names the variable. The test does not use the default model of the pi settings, because that model can be offline. The test makes a new temporary folder as the chat folder, with two small files, `notes.md` and `src/a.ts`. Each file holds one unique word. The test then does these steps:
 
 1. Start the chat in the temporary folder. Make sure that the status changes from "Starting pi…" to "Ready" in 60 seconds (B6, B7).
 2. Send "Use the bash tool to run `ls`, then reply with the single word FINISHED." Make sure that the transcript gets a `bash` tool row that goes from running to done, and an agent answer that contains `FINISHED` (B12, B17, B18).
 3. Type `@not` in the composer, select the `notes.md` row with Enter, and send the composer text with " Reply with the unique word in that file." Make sure that the sent text contains `@notes.md` and no file content (B36, B41). Make sure that the answer contains the unique word of `notes.md`. This proves that pi read the referenced file.
 4. Send "Run `sleep 30` with the bash tool." Stop the turn while the tool runs. Make sure that the turn ends in less than 10 seconds and that the status is "Ready" (B15). Click New, and make sure that the transcript is empty (B16). Send while a turn runs, and make sure that the message waits as B14 says (B14).
-5. Restart the chat with `"access_mode": "supervised"` in a temporary settings file (`MERU_PI_CHAT_SETTINGS`). Ask the agent to create a file. Make sure that a real guard question comes, answer it with deny, and make sure that the file does not exist (B11, B23).
+5. Select "Supervised" with the access mode picker (B8a), with a temporary settings file (`MERU_PI_CHAT_SETTINGS`), and do not restart pi. Ask the agent to create a file. Make sure that a real guard question comes, answer it with deny, and make sure that the file does not exist (B11, B23).
 6. Drop the chat. Make sure in 5 seconds that no child process of the test runs `pi --mode rpc` (B28).
 7. Start a chat with `"binary": "no-such-pi"` in a temporary settings file. Make sure that the stop bar shows the reason (B11).
 
@@ -265,9 +271,10 @@ The orchestrator does L1 after the verify step, with window control (Orbit compu
 4. Open the Agent tab. Make sure that "Starting pi…" changes to "Ready" (B4, B6, B7).
 5. Type `@`, then part of the name `App.svelte`. Make sure that the list shows the open files and the projects, filtered (B31 to B35). Press Enter, and make sure that `@ui/src/App.svelte` is in the message box (B36).
 6. Complete the message with "What does this component render? Answer in two sentences." and send it. Make sure that the answer streams in, that the tool rows show their status, and that the answer describes the real `App.svelte` (B12, B17, B18).
-7. Send a long task and press Escape while the agent works. Make sure that the turn stops (B15). Click New, and make sure that the transcript is empty (B16).
-8. Change to Design mode. Make sure that the Agent tab and its transcript stay (B3).
-9. Close the window. Make sure with `pgrep -fl "pi --mode rpc"` that no pi process stays (B28).
+7. Open the access mode picker. Make sure that it shows the three modes with their descriptions and that "Full access" has the check mark (B8a). Select "Supervised", and ask the agent to create a file `meru-live-check.txt`. Make sure that a real access question comes, and click "Deny". Make sure that the file does not exist (B23). Select "Full access" again.
+8. Send a long task and press Escape while the agent works. Make sure that the turn stops (B15). Click New, and make sure that the transcript is empty (B16).
+9. Change to Design mode. Make sure that the Agent tab and its transcript stay (B3).
+10. Close the window. Make sure with `pgrep -fl "pi --mode rpc"` that no pi process stays (B28).
 
 If L1 fails, the sprint goes back to the implementation agent with the failed step and its screenshot, as a verify failure does.
 
