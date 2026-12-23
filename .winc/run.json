@@ -1,0 +1,39 @@
+{
+  "configurations": [
+    {
+      "name": "run",
+      "command": "cargo run -- --new-instance",
+      "args": [],
+      "cwd": ".",
+      "env": {}
+    },
+    {
+      "name": "clean",
+      "command": "mkdir -p /tmp/winc-clean && HOME=/tmp/winc-clean ./target/debug/winc --new-instance",
+      "args": [],
+      "cwd": ".",
+      "env": {}
+    },
+    {
+      "name": "run SSH",
+      "command": "WINC_SERVER_DIR=target/remote-server cargo run --release -- --new-instance",
+      "args": [],
+      "cwd": ".",
+      "env": {}
+    },
+    {
+      "name": "check",
+      "command": "cargo check",
+      "args": [],
+      "cwd": ".",
+      "env": {}
+    },
+    {
+      "name": "test",
+      "command": "cargo test",
+      "args": [],
+      "cwd": ".",
+      "env": {}
+    }
+  ]
+}

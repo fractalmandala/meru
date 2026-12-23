@@ -1,0 +1,108 @@
+name: Bug report
+description: Report a reproducible defect in Meru.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. For security vulnerabilities, do not open a public issue. Report it privately as described in SECURITY.md instead.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: The part of Meru where the problem appears.
+      options:
+        - Design mode
+        - Editor
+        - Vim mode
+        - Syntax highlighting / navigation
+        - Formatting
+        - Search
+        - File tree
+        - Preview
+        - Git
+        - Terminal
+        - SSH remote / WSL
+        - Interface / themes
+        - Settings / shortcuts
+        - Command line
+        - Performance
+        - Install / update
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      description: >-
+        The system and processor where the problem occurs. The issue is labeled with it. On
+        macOS, Apple menu → About This Mac shows Apple silicon or Intel.
+      options:
+        - macOS (Apple silicon)
+        - macOS (Intel)
+        - Linux (x86_64)
+        - Linux (ARM64)
+        - Windows
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Version and system information
+      description: >-
+        In Meru, open Settings → About and click the version number to copy this information,
+        then paste it here. If Meru cannot start, enter the version (`meru --version`), the system
+        version and, on Linux, the desktop environment and whether it uses Wayland or X11. For SSH
+        remote or WSL problems, also name the system of the remote host or the distribution.
+      placeholder: |
+        Meru 0.3.798 (arm64)
+        macOS 15.1 (24B83)
+    validations:
+      required: true
+  - type: dropdown
+    id: package
+    attributes:
+      label: Package
+      description: How Meru was installed.
+      options:
+        - macOS disk image
+        - Built from source
+    validations:
+      required: false
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Steps to reproduce, what you expected, and what happened instead.
+      placeholder: |
+        1.
+        2.
+        3.
+
+        Expected:
+        Actual:
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots or logs
+      description: >-
+        Optional. Drag and drop files here. Remove private data. After a crash, please attach
+        crash.log from ~/Library/Application Support/winc on macOS (Meru keeps Winc's data
+        folder), %LOCALAPPDATA%\winc on Windows, or ~/.local/state/winc on Linux.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Pre-submit checklist
+      description: Duplicate issues are closed in favor of the earlier one.
+      options:
+        - label: I searched existing issues and pull requests.
+          required: true
+        - label: I removed private code, file paths, and personal data from this report.
+          required: true
+        - label: This is not a security vulnerability report.
+          required: false
