@@ -136,7 +136,7 @@ Task: verification round ${round}. You are independent: do not trust any earlier
 3. Run every check for the changed areas again, fresh, and read the full output and exit codes. Format rule: \`cargo fmt --all --check\` failed before the program started (see the parking lot), so do not use it as a pass/fail check. Instead, for each changed .rs file, run \`rustfmt --edition 2024 --check <file>\` and count the lines that start with "Diff in". The total must not be larger than the baseline before the sprint: ${args.fmtBaseline || 'the count recorded by housekeeping in the report'}.
 4. For each new regression test: revert only the fix (keep the test), run the test and see it FAIL, restore the fix, run it and see it PASS. After this, make sure that \`git diff\` is the same as in step 2.
 5. For each behavior item, write the evidence (command and result, or file and line). An item without evidence is a failure.
-6. Make sure that ${REPORT} and ${TEST_REPORT} exist, have the frontmatter from AGENTS.md, and follow the simple-english Plain rules.
+6. Make sure that ${REPORT} and ${TEST_REPORT} exist, have the frontmatter from AGENTS.md, and follow the simple-english Plain rules. If a document has only wording problems (long sentences, banned words), fix the wording yourself and do NOT fail the round for them: wording never fails a sprint. A missing document or wrong frontmatter still fails.
 7. Append a "Verification record (round ${round})" section to ${ROOT}/${REPORT} with the checklist, the commands, and the result.
 Return ok=true only if every item has fresh passing evidence. Otherwise ok=false and list each failure in one sentence.`,
     { label: `verify-${args.sprint}-r${round}`, phase: 'Verify', schema: VERDICT }
