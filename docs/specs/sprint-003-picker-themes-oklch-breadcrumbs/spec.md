@@ -38,7 +38,7 @@ The model list of the agent chat becomes a catalog: one popover above the compos
 - Thinking level: the reasoning effort of the model, for example "Low" or "High". `pi-chat.json` keeps it in the `thinking_level` field.
 - Theme set: one of the three files `themesBase16.json`, `themesFracta.json`, and `themesVecta.json` in `docs/themes-raw`.
 - Converter: the Node script that turns the theme sets into Meru theme files.
-- Themes folder: the folder `themes` next to the Meru `config.json`. On macOS it is `~/Library/Application Support/winc/themes`. Meru loads each `.json` file in it as a user theme.
+- Themes folder: the folder `themes` next to the Meru `config.json`. On macOS it is `~/Library/Application Support/meru/themes`. Meru loads each `.json` file in it as a user theme.
 - Color box: the small square that the editor draws before a color code (Meru calls it a swatch in the code).
 - Color picker: the popover that opens when the user clicks a color box.
 - Format button: the button in the color picker that shows `HEX`, `RGB`, or `HSL`. A click changes the code to the next format.
@@ -237,7 +237,7 @@ Part D. The status bar already has a full breadcrumb.
 
 #### Part B: theme sets
 
-5. New file `scripts/themes/convert-raw-themes.mjs`. It uses only Node built-in modules. It holds the mapping tables below, the OKLCH helpers (OKLCH to sRGB with clamping, a lightness shift, and a mix in OKLab), and the commands of B31, B33, and B34. Without a flag, it writes `assets/themes/`. The default install folder is `~/Library/Application Support/winc/themes`, the themes folder on macOS. `--dir` overrides it. On other platforms, `--install` and `--uninstall` need `--dir`, and print that need when it is missing.
+5. New file `scripts/themes/convert-raw-themes.mjs`. It uses only Node built-in modules. It holds the mapping tables below, the OKLCH helpers (OKLCH to sRGB with clamping, a lightness shift, and a mix in OKLab), and the commands of B31, B33, and B34. Without a flag, it writes `assets/themes/`. The default install folder is `~/Library/Application Support/meru/themes`, the themes folder on macOS. `--dir` overrides it. On other platforms, `--install` and `--uninstall` need `--dir`, and print that need when it is missing.
 6. New folder `assets/themes/` with the 452 generated files.
 7. A Rust test in the `tests` module of `theme/list.rs`: `theme_sets_load_without_problems`. It loads `assets/themes/` (from `CARGO_MANIFEST_DIR`) with `Themes::load` and makes sure that there are no problems and 452 user themes. It also makes sure that the `dark` flag of each theme matches the `mode` in the raw sets, and that each name starts with "Base16 ", "Fracta ", or "Vecta ". It reads the real converter output and the real raw files. It uses no mock.
 
@@ -396,7 +396,7 @@ Live check L1. This is the main acceptance check of the sprint. The orchestrator
 3. Open the Agent tab and wait for "Ready". Click the model button. Make sure that the popover is above the composer with the search field, the chips, two-line rows with letter tiles, and the footer count (B2, B3, B5, B8, B12).
 4. Move the pointer over the list and scroll with the wheel. Make sure that the list scrolls and the transcript does not (B15).
 5. Type `opus`. Make sure that the list shows only matching models from all providers. Click the "anthropic" chip, and then click it again (B4, B6).
-6. Click the star of a model. Make sure that it shows under "FAVORITES", and that `~/Library/Application Support/winc/pi-chat.json` has it in `favorite_models` (B10, B11). Click the row of `claude-opus-5-5`, and make sure that the button shows it (B13).
+6. Click the star of a model. Make sure that it shows under "FAVORITES", and that `~/Library/Application Support/meru/pi-chat.json` has it in `favorite_models` (B10, B11). Click the row of `claude-opus-5-5`, and make sure that the button shows it (B13).
 7. Click the thinking level button. Select "High". Make sure that the button shows "High" and that `pi-chat.json` has `"thinking_level": "high"` (B18 to B21). Send "Reply with OK." and make sure that the answer comes (B58).
 8. In a terminal, run `node scripts/themes/convert-raw-themes.mjs --check` and then `node scripts/themes/convert-raw-themes.mjs --install`. Make sure that the other files in the themes folder do not change (B31, B33).
 9. Open Settings. Make sure that the dark theme grid shows the "Base16", "Fracta", and "Vecta" dark themes after the built-in themes (B35).

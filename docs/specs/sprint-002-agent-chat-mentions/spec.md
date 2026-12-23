@@ -284,7 +284,7 @@ The orchestrator does L1 after the verify step, with window control (Orbit compu
 1. Build a debug binary with `nice -n 10 cargo build -j 2 -p winc`. Do not replace `/Applications/Meru.app`.
 2. Start `target/debug/meru` and open `/Users/amrit/fractaldesign/apps/fracta`.
 3. Open `ui/src/App.svelte` and one more file in tabs.
-4. Delete `~/Library/Application Support/winc/pi-chat.json` if it exists, so that pi starts with its own default model. Open the Agent tab. Make sure that "Starting pi…" changes to "Ready" (B4, B6, B7).
+4. Delete `~/Library/Application Support/meru/pi-chat.json` if it exists, so that pi starts with its own default model. Open the Agent tab. Make sure that "Starting pi…" changes to "Ready" (B4, B6, B7).
 5. Type `@packa`. Make sure that `ui/package.json` is in the list, although no tab has it open (B32, B34). Delete the query, type `App`, and make sure that the open `ui/src/App.svelte` is the first row (B34). Press Enter, and make sure that `@ui/src/App.svelte` is in the message box (B36).
 6. Open the model picker. Make sure that it lists the models of pi, with a check mark on the active model. Select `anthropic / claude-opus-5-5`. Make sure that the button shows it and that `pi-chat.json` has it (B8b).
 7. Complete the message with "What does this component render? Answer in two sentences." and send it. Make sure that the answer streams in, that the tool rows show their status, and that the answer describes the real `App.svelte` (B12, B17, B18).

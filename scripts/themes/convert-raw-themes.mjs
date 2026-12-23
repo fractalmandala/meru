@@ -344,7 +344,8 @@ function validate(files) {
 
 function defaultThemesDir() {
   if (process.platform === 'darwin') {
-    return path.join(os.homedir(), 'Library', 'Application Support', 'winc', 'themes');
+    // Meru's config folder (crates/winc-config/src/files.rs: user_config_dir), not the old Winc one
+    return path.join(os.homedir(), 'Library', 'Application Support', 'meru', 'themes');
   }
   return undefined;
 }

@@ -1556,3 +1556,4 @@ fn chat_real_pi() {
     assert_eq!(app.tools.chat.status_label(), "Stopped");
     eprintln!("R1 step 7: the stop bar shows the reason");
 }
+
