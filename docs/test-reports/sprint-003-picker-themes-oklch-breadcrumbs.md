@@ -463,8 +463,8 @@ Result: passed. Step by step:
 1. Breadcrumbs: the bar showed the path, and the segments opened the folder list and the outline: passed (E-01).
 2. OKLCH color boxes: the boxes showed for the percent form and the decimal form, and the picker kept the form: passed (E-02).
 3. Model picker: search, chips, two-line rows, favorites, and selection worked: passed (C-10). In the first run, the list did not scroll, up and down or sideways. The scroll could not be reproduced in a test app, and no code changed. On 2026-12-24 the user reported that the scroll works: passed (C-09).
-4. Thinking level: the user did not report this step separately.
+4. Thinking level: the "▾" button next to the model button changed the level: passed (reported 2026-12-24).
 5. Themes: the Base16, Fracta, and Vecta themes showed in the theme list. The first install went to `~/Library/Application Support/winc/themes`, which Meru does not read. Commit `fb3d1c6` changed the converter to install into `~/Library/Application Support/meru/themes`. With the themes in that folder, the check passed (T-01).
-6. Chat with an `@` mention: the user did not report this step separately.
+6. Chat with an `@` mention: the message was sent and answered: passed (reported 2026-12-24).
 
 The sprint is done.
