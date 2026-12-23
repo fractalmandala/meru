@@ -1,0 +1,3 @@
+version: 1
+title: meru
+include: [docs]

@@ -118,7 +118,7 @@ Record for each suite: the command, the pass, fail and skip counts, the time, an
 Task: verification round ${round}. You are independent: do not trust any earlier agent report. Follow ${SKILLS.verify} exactly.
 1. Read the spec ${ROOT}/${SPEC}. Make a checklist of every numbered behavior item.
 2. Read \`git diff\` and \`git status --short\` in ${ROOT}. Make sure that the changes match the spec and stay inside the program scope.
-3. Run every check for the changed areas again, fresh, and read the full output and exit codes.
+3. Run every check for the changed areas again, fresh, and read the full output and exit codes. Format rule: \`cargo fmt --all --check\` failed before the program started (see the parking lot), so do not use it as a pass/fail check. Instead, for each changed .rs file, run \`rustfmt --edition 2024 --check <file>\` and count the lines that start with "Diff in". The total must not be larger than the baseline before the sprint: ${args.fmtBaseline || 'the count recorded by housekeeping in the report'}.
 4. For each new regression test: revert only the fix (keep the test), run the test and see it FAIL, restore the fix, run it and see it PASS. After this, make sure that \`git diff\` is the same as in step 2.
 5. For each behavior item, write the evidence (command and result, or file and line). An item without evidence is a failure.
 6. Make sure that ${REPORT} and ${TEST_REPORT} exist, have the frontmatter from AGENTS.md, and follow the simple-english Plain rules.

@@ -77,7 +77,7 @@ Run the checks for each area that the sprint changed.
 | `crates/meru-design` | `nice -n 10 cargo test -j 2 -p meru-design` |
 | Design code in `crates/winc-app` | `nice -n 10 cargo test -j 2 -p winc-app --lib design` |
 | Any Rust crate | `nice -n 10 cargo clippy -j 2 -p <crate> --all-targets -- -D warnings` |
-| Any Rust file | `cargo fmt --all --check` |
+| Any Rust file | `rustfmt --edition 2024 --check <changed file>`. Count the lines that start with `Diff in`. The count must not be larger than before the sprint. The whole workspace (`cargo fmt --all --check`) has format differences from before the program, so that command is not a pass or fail check. |
 
 ## How to start a sprint
 
