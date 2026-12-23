@@ -29,12 +29,11 @@ The items are in order of priority. Each item must fit in one sprint. If an item
 | D-09 | Keyboard shortcuts for Design mode. Add shortcuts and command palette entries for Select and Interact, for the breakpoints, and for Page and Component mode. | Today, these controls work only with the mouse. | S |
 | D-10 | Clear dev server errors. When `vite dev` stops, the Design error banner shows the last log lines and the command, with Copy and Retry buttons. | Today, the error is a short status text. | S |
 | D-11 | Contrast check in the inspector. For the selected element, the inspector shows the WCAG contrast ratio of its text color on its background, with a pass or fail badge. Reference: Lane `ext/core/src/audit.rs`. | The Design inspector has no accessibility check. | S |
-| D-11 | Follow tab changes inside the Design project. When the active `.svelte` tab is a page or a component of the Design project, the preview selects it. | Follow-up from sprint 001. Today, only a click in the file tree selects a file in the preview. A tab change does not. | S |
-| C-02 | Model picker, sessions list, and settings page for the agent chat. `pi_chat_core` has the data for them. | Follow-up from sprint 002. The chat panel has no control for them. | M |
-| C-03 | Markdown in agent answers, and text selection and copy in the transcript. | Follow-up from sprint 002. Today, an answer shows its Markdown source as plain text, and the user cannot copy it. | M |
-| C-04 | Image and file attachments in the composer of the agent chat. | Follow-up from sprint 002. Today, a message is only text. | M |
-| C-05 | A mention list of all project files (`attachments::list_project_files`), not only the open files. | Follow-up from sprint 002. Today, `@` lists only the projects and the open files. | S |
-| D-12 | Make step 4 of `nested-svelte.e2e.mjs` stable. The step waits 10 seconds for a non-empty `layers` message on `fracta`. | Found in sprint 002. The step failed one time in five runs, with a machine load of about 5. | S |
+| D-12 | Follow tab changes inside the Design project. When the active `.svelte` tab is a page or a component of the Design project, the preview selects it. | Follow-up from sprint 001. Today, only a click in the file tree selects a file in the preview. A tab change does not. | S |
+| C-05 | Sessions list and settings page for the agent chat. `pi_chat_core` has the data for them. The model picker is in sprint 002, revision 1. | Follow-up from sprint 002. | M |
+| C-06 | Markdown in agent answers, and text selection and copy in the transcript. | Follow-up from sprint 002. Today, an answer shows its Markdown source as plain text, and the user cannot copy it. | M |
+| C-07 | Image and file attachments in the composer of the agent chat. | Follow-up from sprint 002. Today, a message is only text. | M |
+| D-13 | Make step 4 of `nested-svelte.e2e.mjs` stable. The step waits 10 seconds for a non-empty `layers` message on `fracta`. | Found in sprint 002. The step failed one time in five runs, with a machine load of about 5. | S |
 
 Lane (`/Users/amrit/projectguppy/lane-main`) is under the Apache 2.0 license. When a sprint takes code from Lane, it keeps the Lane license notice and adds a line to `NOTICE`.
 
