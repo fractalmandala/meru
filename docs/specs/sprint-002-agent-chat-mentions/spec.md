@@ -3,7 +3,8 @@ title: Agent chat with @ mentions
 type: spec
 sprint: "002"
 backlog: C-01
-status: verified
+status: approved
+revision: 1
 created: 2026-12-23
 updated: 2026-12-23
 ---
@@ -57,6 +58,8 @@ Start pi:
 
    A check mark shows the active mode. The default is "Full access". When the user selects a row, the new mode applies from the next tool call, without a pi restart. The guard extension reads the mode before each tool call. Meru saves the selected mode in `access_mode` of `pi-chat.json`, and the next start of Meru uses it.
 
+   B8b. Revision 1 (user decision after the live check, 2026-12-23). The chat panel has a model picker in the footer, next to the access mode picker. The button shows the model of the session, for example "claude-opus-5-5 ▾". A click opens a list of the models that pi reports (`get_available_models`), as "provider / model". The favorite models of `pi-chat.json` come first, and a check mark shows the active model. A query field at the top of the list filters it. When the user selects a model, Meru tells pi at once (`set_model`), without a restart, and saves `provider` and `model` in `pi-chat.json`. The next start of pi uses that model. If pi has no model or cannot reach its model, the transcript shows the error, as in B17, and the model button stays usable so that the user can select another model.
+
 9. B9. If the window has no open folder, the chat panel shows "Open a folder to chat with the agent." There is no composer and no pi process. When the user opens a folder while the chat panel shows, Meru starts pi (B4).
 10. B10. If the open folder is on a remote host, the chat panel shows "Agent chat works only with local folders." Meru does not start pi.
 11. B11. If pi cannot start, or if pi stops, the header shows "Stopped". A bar above the composer shows the reason (the first lines of it) and a Restart button. An example reason is "could not find `pi`". Restart starts a new pi in the chat folder. If the old chat had a saved session, the new pi opens that session again.
@@ -101,11 +104,12 @@ Panel, folder, and window:
 Mentions:
 
 31. B31. When the user types `@` at the start of the composer text, or after a space, a tab, or a new line, the mention list opens. An `@` after another character (for example in `a@b.com`) does not open the list.
-32. B32. The mention list has the projects first and then the open files:
-    - Projects: the open folder, then the attached folders in the order that the user added them.
-    - Open files: each open file one time, in the order of the documents of the window. The tabs of the front pane come first.
-33. B33. Each row shows the name of the file or folder, the kind ("Project" or "File"), and the path of the reference (B37) in dim text.
-34. B34. The list filters by the query. A row matches when the characters of the query come in the same order in its reference path. Upper case and lower case are the same. The best matches come first, with the score of `pi_chat_core::attachments::fuzzy_filter`. An empty query shows all rows in the order of B32. The list has at most 50 rows. It shows 8 rows, and the user can scroll the rest.
+32. B32. Revision 1 (user decision after the live check, 2026-12-23). The mention list searches the whole project, as Quick Open does. A list of open tabs only is not enough. The list has three kinds of rows:
+    - File: each file of the project. The list uses the file index of Quick Open (`winc_editor::workspace::picker::FileIndex`, in `overlays.picker.index`). That index follows `.gitignore` and `files.exclude`. A file that is open in a tab is in the list also when the index does not have it, for example a file with a path outside the project.
+    - Folder: each folder that holds at least one file of the index.
+    - Project: the open folder and the attached folders.
+33. B33. Each row shows the name of the file or folder, the kind ("File", "Folder", or "Project"), and the path of the reference (B37) in dim text.
+34. B34. The list filters by the query with the matching of Quick Open (`FileIndex::search_with_opened`): open files rank above other files with the same score, and upper case and lower case are the same. With an empty query, the list shows the open files first (the tabs of the front pane first), then the projects. The list has at most 50 rows. It shows 8 rows, and the user can scroll the rest. For example, `@packa` finds `package.json` when no tab has it open.
 35. B35. The first row is selected when the list opens and after each change of the query. Up and Down move the selection. The selection wraps from the last row to the first row, and from the first row to the last row.
 36. B36. Enter or Tab puts the selected item into the message. A click on a row puts that item into the message. Meru replaces the `@` and the query with the reference and one space. The caret goes after the space, and the list closes.
 37. B37. The reference has this form:
@@ -118,11 +122,11 @@ Mentions:
     - The query gets a white-space character.
     - The caret moves before the `@`, or the user deletes the `@`.
     - The composer loses the focus, or the user clicks outside the list.
-39. B39. If no row matches, the list shows "No open file or project matches." Enter then closes the list and does not send. The next Enter sends the message (B12).
+39. B39. If no row matches, the list shows "No file or folder matches." Enter then closes the list and does not send. The next Enter sends the message (B12).
 
     Decision (proposed default, approved with the spec on 2026-12-23): close the list first, as written above, so that a mistyped query does not send a message.
 
-40. B40. Meru makes the rows when the list opens. A file that the user opens or closes while the list is open shows or goes the next time the list opens.
+40. B40. The list uses the index of Quick Open, so it has the same files as Quick Open at all times. Meru builds that index when a folder opens and updates it when files change. While the index builds, the list shows the open files and the projects, and one dim row "Indexing files…". The rows update when the index is ready, and the query stays.
 41. B41. A reference is only text. The user can edit it or delete it as other text. Meru does not attach the content of the file. The agent reads the file from disk with its own tools. Unsaved changes in Meru are not in the file on disk, so the agent does not see them.
 42. B42. The mention list works in every status of pi, also while pi starts or works. The list shows above the composer, inside the chat panel, with the width of the panel.
 
@@ -155,7 +159,7 @@ Background work reaches the window through `UserEvent` (`crates/winc-app/src/app
 - `PiChat::start(StartOptions, Notify)` (`src/chat.rs`, line 68) returns at once. It starts pi on a background thread and calls `Notify` with `ChatUpdate::Changed`, `SetComposerText`, or `SessionChanged` after each change.
 - `PiChat::read` gives the `ChatSession` under a lock. `ChatSession` (`src/session.rs`) gives `status()`, `entries()`, `tool(id)`, `dialog()`, `can_send()`, and `revision()`. `Entry`, `Block`, `ToolCall`, `UiDialog`, and `DialogKind` are at line 48 to 111.
 - `send`, `abort`, `new_session`, `respond`, and `stop` are the commands (`src/chat.rs`, line 211 to 293).
-- `attachments::fuzzy_filter` (`src/attachments.rs`, line 104) is the subsequence filter for mentions.
+- Mentions use the Quick Open file index: `winc_editor::workspace::picker::FileIndex` (`search_with_opened`, `search_among`, `matched`), held in `overlays.picker.index` and built by `index_folder` when a folder opens (revision 1). `attachments::fuzzy_filter` is not used for mentions.
 - `launch::login_shell_env` (`src/launch.rs`, line 95) runs a login shell. It is slow, so it must not run on the interface thread.
 - The start thread of `PiChat` keeps an `Arc<PiChat>` while pi runs. So the drop of the last `Arc` in Meru does not stop pi. Meru must call `PiChat::stop` itself.
 - `pi_chat_core` depends only on `serde` and `serde_json` with the feature `preserve_order`. Meru builds `serde_json` without that feature today (`Cargo.lock`). With the new dependency, Cargo turns the feature on for every crate in the `winc-app` build. Then `serde_json::Map` keeps the insertion order and not the sorted order. In Meru, only the Design code and `meru-design` use `serde_json`.
@@ -228,6 +232,7 @@ The unit tests are in the `tests` module of `app/tools/chat.rs` and in `app/snap
 | B27 | Snapshot test `chat_stops_on_folder_change`: opening another folder calls stop on the chat and clears it. Live check L1. |
 | B8 | Unit test `chat_settings_path_uses_env_override`: `chat_settings_path_with` gives the override path when it is set. Without it, the file name is `pi-chat.json` next to `config_path()`. When `MERU_PI_CHAT_SETTINGS` is not set, `chat_settings_path()` gives that file. |
 | B8a | Unit test `chat_access_mode_picker`: the picker rows have the three names and descriptions of B8a in that order. The default is Full access. Selecting "Supervised" writes `"mode": "supervised"` to `access.json` in the chat state folder and `"access_mode": "supervised"` to the settings file. Live check L1, step 7. |
+| B8b (revision 1) | Unit test `chat_model_picker`: the rows come from a model list, favorites first, with a check mark on the active model. Selecting a row writes `provider` and `model` to the settings file and keeps the other fields. Real pi test R1 step 1b and live check L1 step 7. |
 | B9, B10 | Unit test `chat_place_for_roots`: `None` gives `NoFolder`. A path from `winc_backend::virtual_path` gives `Remote`. A local temporary folder gives `Local`. |
 | B9, B20 | Snapshot test `chat_empty_states`: draw a frame with no root and make sure that the hit areas contain no composer. Draw a frame with a local root and an empty transcript, and make sure that the composer hit area is there. |
 | B13 | Snapshot test `chat_composer_keys`: Shift+Enter puts `\n` in the composer and does not call send. |
@@ -239,7 +244,8 @@ The unit tests are in the `tests` module of `app/tools/chat.rs` and in `app/snap
 | B29 | Each `App` owns its own `ChatState`. Live check L1 opens one window. Two-window behavior follows from one `ChatState` per `App`. |
 | B30 | Snapshot test `chat_composer_keys`: `handle_chat_event(ChatEvent::Update(ChatUpdate::SetComposerText(..)))` replaces the text. |
 | B31, B38 | Unit test `chat_mention_start`: `@` at the start, after a space, after a new line, and in `a@b` (no list). A query with a space, a caret before the `@`, and a deleted `@` close the list. |
-| B32, B33, B40 | Snapshot test `chat_mention_sources`: a root with an attached folder, the files `a.txt` and `short.rs`, and one untitled document. A split puts `short.rs` in the front pane and in the other pane, and the test makes sure of this. The rows are exactly the root, the attached folder, `short.rs` (front pane), and `a.txt` (other pane), with "Project" and "File". The untitled document is not there, and `short.rs` shows one time. |
+| B32, B33, B34, B40 (revision 1) | Snapshot test `chat_mention_finds_project_files`: a real temporary folder with `package.json`, `src/lib/Button.svelte`, a `.gitignore` that ignores `dist/`, and `dist/out.js`. The index is built with the real `FileIndex`. With no file open, `@packa` gives `package.json` first, `@btn` gives `src/lib/Button.svelte`, `@lib` gives the folder `src/lib` as a Folder row, and no query gives `dist/out.js`. With `src/lib/Button.svelte` open, an empty query lists it first. While the index is not ready, the open files, the projects, and "Indexing files…" show. |
+| B32, B33 (open tabs) | Snapshot test `chat_mention_sources`: a root with an attached folder, the files `a.txt` and `short.rs`, and one untitled document. A split puts `short.rs` in the front pane and in the other pane, and the test makes sure of this. The rows are exactly the root, the attached folder, `short.rs` (front pane), and `a.txt` (other pane), with "Project" and "File". The untitled document is not there, and `short.rs` shows one time. |
 | B34, B35 | Unit test `chat_mention_filter_and_selection`: the query `btn` matches `src/lib/Button.svelte` and not `README.md`. An empty query keeps the order. The limit is 50. Up from the first row selects the last row. |
 | B36 | Unit test `chat_mention_insert`: `look at @sr` with the caret at the end becomes `look at @src/a.ts ` with the caret at the end. Snapshot test `chat_mention_keys`: Tab and Enter give the same result. |
 | B35, B38 | Snapshot test `chat_mention_keys`: Up and Down wrap. Escape, a space, the caret before the `@`, and a click outside the list close the list. |
@@ -259,8 +265,9 @@ MERU_CHAT_TEST_MODEL=<provider/model> nice -n 10 cargo test -j 2 -p winc-app --l
 The model for this sprint is `anthropic/claude-opus-5-5`. If `MERU_CHAT_TEST_MODEL` is not set, the test fails with a message that names the variable. The test does not use the default model of the pi settings, because that model can be offline. The test makes a new temporary folder as the chat folder, with two small files, `notes.md` and `src/a.ts`. Each file holds one unique word. The test then does these steps:
 
 1. Start the chat in the temporary folder. Make sure that the status changes from "Starting pi…" to "Ready" in 60 seconds (B6, B7).
+1b. Request the model list from the real pi. Make sure that it is not empty and contains the test model. Select the test model through `set_model`, and make sure that the session state reports it (B8b).
 2. Send "Use the bash tool to run `ls`, then reply with the single word FINISHED." Make sure that the transcript gets a `bash` tool row that goes from running to done, and an agent answer that contains `FINISHED` (B12, B17, B18).
-3. Type `@not` in the composer, select the `notes.md` row with Enter, and send the composer text with " Reply with the unique word in that file." Make sure that the sent text contains `@notes.md` and no file content (B36, B41). Make sure that the answer contains the unique word of `notes.md`. This proves that pi read the referenced file.
+3. With no file open in a tab, type `@not` in the composer, select the `notes.md` row with Enter, and send the composer text with " Reply with the unique word in that file." Make sure that the sent text contains `@notes.md` and no file content (B36, B41). Make sure that the answer contains the unique word of `notes.md`. This proves that pi read the referenced file.
 4. Send "Run `sleep 30` with the bash tool." Stop the turn while the tool runs. Make sure that the turn ends in less than 10 seconds and that the status is "Ready" (B15). Click New, and make sure that the transcript is empty (B16). Send while a turn runs, and make sure that the message waits as B14 says (B14).
 5. Select "Supervised" with the access mode picker (B8a), with a temporary settings file (`ChatState::settings_path`), and do not restart pi. Ask the agent to create a file. Make sure that a real guard question comes, answer it with deny, and make sure that the file does not exist (B11, B23). Ask for a second file, press Escape when the guard asks, and make sure that the file does not exist (B25).
 6. Drop the chat. Make sure in 5 seconds that no child process of the test runs `pi --mode rpc` (B28).
@@ -275,13 +282,14 @@ The orchestrator does L1 after the verify step, with window control (Orbit compu
 1. Build a debug binary with `nice -n 10 cargo build -j 2 -p winc`. Do not replace `/Applications/Meru.app`.
 2. Start `target/debug/meru` and open `/Users/amrit/fractaldesign/apps/fracta`.
 3. Open `ui/src/App.svelte` and one more file in tabs.
-4. Open the Agent tab. Make sure that "Starting pi…" changes to "Ready" (B4, B6, B7).
-5. Type `@`, then part of the name `App.svelte`. Make sure that the list shows the open files and the projects, filtered (B31 to B35). Press Enter, and make sure that `@ui/src/App.svelte` is in the message box (B36).
-6. Complete the message with "What does this component render? Answer in two sentences." and send it. Make sure that the answer streams in, that the tool rows show their status, and that the answer describes the real `App.svelte` (B12, B17, B18).
-7. Open the access mode picker. Make sure that it shows the three modes with their descriptions and that "Full access" has the check mark (B8a). Select "Supervised", and ask the agent to create a file `meru-live-check.txt`. Make sure that a real access question comes, and click "Deny". Make sure that the file does not exist (B23). Select "Full access" again.
-8. Send a long task and press Escape while the agent works. Make sure that the turn stops (B15). Click New, and make sure that the transcript is empty (B16).
-9. Change to Design mode. Make sure that the Agent tab and its transcript stay (B3).
-10. Close the window. Make sure with `pgrep -fl "pi --mode rpc"` that no pi process stays (B28).
+4. Delete `~/Library/Application Support/winc/pi-chat.json` if it exists, so that pi starts with its own default model. Open the Agent tab. Make sure that "Starting pi…" changes to "Ready" (B4, B6, B7).
+5. Type `@packa`. Make sure that `ui/package.json` is in the list, although no tab has it open (B32, B34). Delete the query, type `App`, and make sure that the open `ui/src/App.svelte` is the first row (B34). Press Enter, and make sure that `@ui/src/App.svelte` is in the message box (B36).
+6. Open the model picker. Make sure that it lists the models of pi, with a check mark on the active model. Select `anthropic / claude-opus-5-5`. Make sure that the button shows it and that `pi-chat.json` has it (B8b).
+7. Complete the message with "What does this component render? Answer in two sentences." and send it. Make sure that the answer streams in, that the tool rows show their status, and that the answer describes the real `App.svelte` (B12, B17, B18).
+8. Open the access mode picker. Make sure that it shows the three modes with their descriptions and that "Full access" has the check mark (B8a). Select "Supervised", and ask the agent to create a file `meru-live-check.txt`. Make sure that a real access question comes, and click "Deny". Make sure that the file does not exist (B23). Select "Full access" again.
+9. Send a long task and press Escape while the agent works. Make sure that the turn stops (B15). Click New, and make sure that the transcript is empty (B16).
+10. Change to Design mode. Make sure that the Agent tab and its transcript stay (B3).
+11. Close the window. Make sure with `pgrep -fl "pi --mode rpc"` that no pi process stays (B28).
 
 If L1 fails, the sprint goes back to the implementation agent with the failed step and its screenshot, as a verify failure does.
 
@@ -294,4 +302,3 @@ One agent does the work. The new tool touches the same match arms in about 20 fi
 - A model picker, a sessions list, and a settings page for the chat. `pi_chat_core` has the data for them.
 - Markdown in agent answers, and text selection and copy in the transcript.
 - Image and file attachments in the composer.
-- A mention list of all project files (`attachments::list_project_files`), not only open files.

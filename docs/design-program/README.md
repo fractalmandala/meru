@@ -47,7 +47,7 @@ The user reads the spec. The user can ask for changes. When the user approves th
 5. Fix loop. If verification fails, the implementation agent gets the list of failures and fixes them. Then steps 3 and 4 run again. This loop runs three times at most. After the third failure, the sprint status is `blocked`, and the report gives the evidence.
 6. Close. If the spec has a live check, the close agent sets the status to `verified` and does not set `done`. An agent makes sure that all sprint documents follow the `simple-english` rules. It updates `SPRINTS.md` and `BACKLOG.md`, applies the size rules, and makes one local commit for the sprint.
 
-7. Live check. The orchestrator builds Meru, uses the feature in the real window as the spec says, and saves the screenshots. If a step fails, the sprint goes back to step 2 with the failed step. When all steps pass, the orchestrator writes the result in the test report, sets the status to `done`, and makes a local commit.
+7. Live check. If the live check runs from a copy of the build, the copy must hold `meru` and `winc-pty` in the same folder. Meru looks for its terminal helper next to its own binary. The orchestrator builds Meru, uses the feature in the real window as the spec says, and saves the screenshots. If a step fails, the sprint goes back to step 2 with the failed step. When all steps pass, the orchestrator writes the result in the test report, sets the status to `done`, and makes a local commit.
 
 A sprint is done only when the verification record and the live check show a pass with fresh evidence. No agent says "done" without that evidence.
 
