@@ -14,9 +14,6 @@ The items are in order of priority. Each item must fit in one sprint. If an item
 
 | ID | Item | Reason | Size |
 | --- | --- | --- | --- |
-| E-03 | Status: verified in sprint 004, live check pending. One shortcut for each side: ⌘B left sidebar, ⌘⌥B right panel, ⌘J bottom panel, whatever the panel holds. | The user asked (2026-12-24). | S |
-| E-04 | Status: verified in sprint 004, live check pending. The five tools become fixed tabs in the panels, with icons, instead of buttons in the status bar. A tab can move to the other panel. | The user asked (2026-12-24). | M |
-| E-05 | Status: verified in sprint 004, live check pending. Fractalstyler saves its styles folder and pinned files in `state.json`, so a restart or a new build keeps them. | The user asked (2026-12-24). | S |
 | C-02 | Design context for the agent. The chat agent can read the Design selection: the selected element, its source file and line, its styles and props, and a screenshot of the preview. It can also apply changes through the Design edits. Example: the user selects a button and writes "make this larger". Reference: Lane `ext/core/src/builtin_mcp.rs` (`get_context`, `get_design_spec`, `get_design_screenshot`, `apply_changes`). | This joins Design mode and the chat into one code to design to code loop. | M |
 | C-03 | Checkpoints for agent turns. Before the agent changes files, Meru saves a copy of each file. The user can undo all changes of one agent turn. Reference: Lane `ext/core/src/checkpoints.rs`. | The chat runs in "Full access" by default, so the user needs a safe way back. | M |
 | C-04 | Skill attachments. In the message box, `$` opens a filtered list of the `SKILL.md` files in the project and in the personal skill folders (`~/.agents/skills`, `~/.fdesign/skills`, and others). The selected skill goes with the message. Reference: Lane `components/ChatSkillPicker.tsx` and `ext/core/src/skills.rs`. | The user keeps many skills and wants to use them from the chat. | S |
@@ -55,6 +52,7 @@ These problems are outside the Design side. Sprints do not work on them unless t
 
 | ID | Item | Sprint |
 | --- | --- | --- |
+| E-03, E-04, E-05 | One shortcut for each side (⌘B, ⌘⌥B, ⌘J), the tools as fixed tabs in the panels, and a saved Fractalstyler styles folder and pins. | 004 |
 | C-09, C-10 | The model list scrolls, and the model picker is a catalog: search, provider chips with counts, two-line rows, favorites, and a thinking level selector in the chat footer. | 003 |
 | T-01 | The 452 raw themes (Base16, Fracta, Vecta) are converted to Meru themes by `scripts/themes/convert-raw-themes.mjs`, which installs them into `~/Library/Application Support/meru/themes`. | 003 |
 | E-02 | OKLCH color boxes in percent and decimal form, with one copy of the OKLCH code in `winc-editor`. | 003 |

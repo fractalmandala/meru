@@ -3,7 +3,7 @@ title: Panel shortcuts, tool tabs in the panels, and a saved styles folder
 type: report
 sprint: "004"
 backlog: E-03, E-04, E-05
-status: verified
+status: done
 created: 2026-12-24
 updated: 2026-12-24
 ---

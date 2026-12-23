@@ -3,7 +3,7 @@ title: Test report for the panel shortcuts, tool tabs, and the saved styles fold
 type: test-report
 sprint: "004"
 backlog: E-03, E-04, E-05
-status: verified
+status: done
 created: 2026-12-24
 updated: 2026-12-24
 ---
@@ -47,4 +47,16 @@ The verifier removed the fix under each of these tests, saw the test fail, and p
 
 ## Live check L1
 
-The live check is not done yet. The build for it is in `/tmp/meru-live`.
+Date: 2026-12-24. The user ran the live check with the debug build at `/tmp/meru-live` (`meru` and `winc-pty`, built from the code of commit `fd8b65f`) on `apps/fracta`, with the real configuration.
+
+Result: all steps passed.
+
+1. The status bar has no tool buttons. The right panel shows the tool tabs with no close buttons: passed (B14 to B16).
+2. ⌘⌥B hides and shows the right panel with the same tab. ⌘J shows and hides the bottom panel with Problems. ⌘B hides the left sidebar: passed (B1 to B5).
+3. A terminal in the right panel: ⌘⌥B hides and shows the panel with the terminal and the tool tabs: passed (B2).
+4. A narrow right panel shows icons, and the tooltip gives the name: passed (B19).
+5. Hungnotes, dragged to the bottom panel, is still there after a restart: passed (B21).
+6. The Fractalstyler styles folder is the same after a restart: passed (B26, B27).
+7. In a Markdown file, ⌘⌥B toggles the right panel and adds no math block: passed (B9, B11).
+
+The sprint is done.
