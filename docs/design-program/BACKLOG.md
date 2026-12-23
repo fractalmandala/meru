@@ -14,7 +14,6 @@ The items are in order of priority. Each item must fit in one sprint. If an item
 
 | ID | Item | Reason | Size |
 | --- | --- | --- | --- |
-| C-01 | Status: verified, live check pending. Agent chat with `@` mentions. A chat panel in Meru runs the pi agent through `pi_chat_core` from the `pi-chat` module. In the message box, `@` opens a filtered list of open files and projects, and the selected item goes into the message as a reference. | The user wants to talk to an agent about the open code without a separate app. This is Sprint 002. If the spec shows it is too large, it splits into C-01a and C-01b. | M |
 | C-02 | Design context for the agent. The chat agent can read the Design selection: the selected element, its source file and line, its styles and props, and a screenshot of the preview. It can also apply changes through the Design edits. Example: the user selects a button and writes "make this larger". Reference: Lane `ext/core/src/builtin_mcp.rs` (`get_context`, `get_design_spec`, `get_design_screenshot`, `apply_changes`). | This joins Design mode and the chat into one code to design to code loop. | M |
 | C-03 | Checkpoints for agent turns. Before the agent changes files, Meru saves a copy of each file. The user can undo all changes of one agent turn. Reference: Lane `ext/core/src/checkpoints.rs`. | The chat runs in "Full access" by default, so the user needs a safe way back. | M |
 | C-04 | Skill attachments. In the message box, `$` opens a filtered list of the `SKILL.md` files in the project and in the personal skill folders (`~/.agents/skills`, `~/.fdesign/skills`, and others). The selected skill goes with the message. Reference: Lane `components/ChatSkillPicker.tsx` and `ext/core/src/skills.rs`. | The user keeps many skills and wants to use them from the chat. | S |
@@ -35,6 +34,8 @@ The items are in order of priority. Each item must fit in one sprint. If an item
 | C-07 | Image and file attachments in the composer of the agent chat. | Follow-up from sprint 002. Today, a message is only text. | M |
 | C-08 | Mention list speed in large projects. The chat mention list uses its own extra paths in the shared Quick Open `FileIndex`, and it checks each folder at each change of the query. | Follow-up from sprint 002, revision 1. A chat query replaces the cached extra paths of the last Quick Open search, and a project with many folders can make the list slow. | S |
 | D-13 | Make step 4 of `nested-svelte.e2e.mjs` stable. The step waits 10 seconds for a non-empty `layers` message on `fracta`. | Found in sprint 002. The step failed one time in five runs, with a machine load of about 5. | S |
+| C-09 | Fix the scroll of the model list in the chat panel. The wheel does not scroll the model list popover. | Found in the sprint 002 live check. | S |
+| C-10 | Richer filtered model picker. The model list gets a better filtered interface, after the user shows the wanted look. | Follow-up from the sprint 002 live check. | M |
 
 Lane (`/Users/amrit/projectguppy/lane-main`) is under the Apache 2.0 license. When a sprint takes code from Lane, it keeps the Lane license notice and adds a line to `NOTICE`.
 
@@ -50,5 +51,6 @@ These problems are outside the Design side. Sprints do not work on them unless t
 
 | ID | Item | Sprint |
 | --- | --- | --- |
+| C-01 | Agent chat with `@` mentions and a model picker. The Agent tab runs the pi agent through `pi_chat_core` (now `crates/pi_chat_core`), with a whole-project `@` list, an access mode picker, and a model picker. | 002 (revision 1) |
 | None | Open nested Svelte and Vite projects (`fracta/ui`, `yuj/ui`) in Design, with `App.svelte` and any component. | Before the program |
 | D-01 | Follow the active file across nested projects. When the active `.svelte` tab belongs to a different Svelte project in the open folder, Design opens that project. | 001 |
