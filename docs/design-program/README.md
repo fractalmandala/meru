@@ -1,0 +1,82 @@
+---
+title: Meru Design improvement program
+type: program
+status: in-progress
+created: 2026-12-23
+updated: 2026-12-23
+---
+
+# Meru Design improvement program
+
+This program improves the Design side of Meru in small sprints. A sprint is one backlog item, from spec to verified code. The Design side is these parts of the code:
+
+- `engine/`, the Node design engine.
+- `crates/meru-design`, the Rust client for the engine.
+- The Design mode code in `crates/winc-app`: `src/app/design.rs` and `src/view/design/`.
+
+## Files
+
+| File | Use |
+| --- | --- |
+| [BACKLOG.md](BACKLOG.md) | The list of work items, in order of priority. |
+| [SPRINTS.md](SPRINTS.md) | The tracker. It has one row for each sprint, with its status, its documents, and the size of the `target` folder. |
+| [orchestrator/meru-design-sprint.js](orchestrator/meru-design-sprint.js) | The workflow script that runs a sprint. |
+| `docs/specs/`, `docs/reports/`, `docs/test-reports/` | The documents of each sprint. `AGENTS.md` gives the names and the frontmatter. |
+
+## Sprint process
+
+A sprint has two parts. The user approves the spec between the two parts. After the approval, the sprint runs to the end without the user.
+
+### Part 1: Plan
+
+1. The orchestrator takes the top item from `BACKLOG.md` and gives it the next sprint number.
+2. A spec agent follows the `write-specs` skill. It writes the product part and the technical part of the spec in one document. The behavior items are numbered, and each item can be tested.
+3. The spec agent adds a row to `SPRINTS.md` with the status `spec ready`.
+4. The orchestrator stops and shows the spec to the user.
+
+The user reads the spec. The user can ask for changes. When the user approves the spec, its status changes to `approved`. This approval replaces the separate stops in `write-specs` and `implement-specs`.
+
+### Part 2: Run
+
+1. Housekeeping. An agent measures the `target` folder and writes the size in `SPRINTS.md`. It applies the size rules below.
+2. Implement. An agent follows the `implement-specs` skill. It writes the code and the tests, and it writes the implementation report. If the work shows that the approved behavior must change, the agent updates the spec and writes the reason in the report. It does not stop to ask the user.
+3. Test. An agent follows the `running-e2e-tests` skill. It runs the end-to-end tests and the sprint tests, and it writes the test report.
+4. Verify. A new agent follows the `verification-before-completion` skill. It runs every check again and reads the full output. It compares each numbered behavior in the spec with the evidence and with the `git diff`. For each new regression test, it does a red-green check: the test must fail without the fix and pass with the fix. It writes the verification record at the end of the report.
+5. Fix loop. If verification fails, the implementation agent gets the list of failures and fixes them. Then steps 3 and 4 run again. This loop runs three times at most. After the third failure, the sprint status is `blocked`, and the report gives the evidence.
+6. Close. An agent makes sure that all sprint documents follow the `simple-english` rules. It updates `SPRINTS.md` and `BACKLOG.md`, applies the size rules, and makes one local commit for the sprint.
+
+A sprint is done only when the verification record shows a pass with fresh evidence. No agent says "done" without that evidence.
+
+## Rules
+
+- Scope: Each sprint changes the Design side only. If an agent finds a problem in another area, it adds the problem to the parking lot in `BACKLOG.md`.
+- Small changes: Each change matches the style of the code around it. Do not refactor code that the sprint does not need.
+- Builds: Run Rust builds with `nice -n 10 cargo <command> -j 2 -p <crate>`, and only for the crates that the sprint changed.
+- Installed app: Do not replace `/Applications/Meru.app`. The user installs new builds.
+- Git: Make local commits only. Do not push to `origin`.
+- Language: Write all documents in Plain mode of the `simple-english` skill.
+
+## Size rules for the target folder
+
+The `target` folder holds the Rust build output. It grows with each build.
+
+1. Measure the folder with `du -sh target` at the start and at the end of each sprint. Write both sizes in `SPRINTS.md`.
+2. At the end of each sprint, delete `target/debug/incremental` and `target/release/incremental`. Cargo makes these again when it needs them.
+3. If the folder is larger than 10 GB at any measurement, do step 2 at that time.
+4. If the folder is still larger than 15 GB after step 2, run `cargo clean`. This command also deletes the built `Meru.app` and the DMG in `target/release`. Write this in the sprint report.
+
+## Checks
+
+Run the checks for each area that the sprint changed.
+
+| Area | Command |
+| --- | --- |
+| `engine/` | `cd engine && npx tsc -p tsconfig.json --noEmit && npm run build && npm run test:e2e` |
+| `crates/meru-design` | `nice -n 10 cargo test -j 2 -p meru-design` |
+| Design code in `crates/winc-app` | `nice -n 10 cargo test -j 2 -p winc-app --lib design` |
+| Any Rust crate | `nice -n 10 cargo clippy -j 2 -p <crate> --all-targets -- -D warnings` |
+| Any Rust file | `cargo fmt --all --check` |
+
+## How to start a sprint
+
+The user tells the orchestrator (the main agent) "next sprint". The orchestrator runs the saved workflow `meru-design-sprint` with `mode: "plan"`. After the user approves the spec, the orchestrator runs the same workflow with `mode: "run"`.

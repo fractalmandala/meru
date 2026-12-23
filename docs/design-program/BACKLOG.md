@@ -1,0 +1,40 @@
+---
+title: Design backlog
+type: program
+status: in-progress
+created: 2026-12-23
+updated: 2026-12-23
+---
+
+# Design backlog
+
+The items are in order of priority. Each item must fit in one sprint. If an item is too large, split it into two items before its sprint starts. Size S is less than one hour of work. Size M is a few hours of work.
+
+## Next
+
+| ID | Item | Reason | Size |
+| --- | --- | --- | --- |
+| D-01 | Follow the active file across nested projects. When the active `.svelte` tab belongs to a different Svelte project in the open folder, Design opens that project. | Design selects the project one time for each session. Today, the user must click Retry to change to the other project. | S |
+| D-02 | Edit attributes in the inspector. The user can change, add, and remove static attributes. The change uses the `setAttr` edit of the engine. | The Attributes section is read-only. The engine already has the edit. | M |
+| D-03 | Write prop values to the source. The Props tab gets a "Set in source" action. The action uses the `setProp` edit on the selected component instance. | Values in the Props tab change only the live preview. A reload loses them. | M |
+| D-04 | Change the tag of an element. The inspector header gets a tag field that uses the `setTag` edit, for example to change `div` to `section`. | The engine has the edit, but the interface has no control for it. | S |
+| D-05 | Edit state styles. The Design tab gets a state picker (hover, focus, active, disabled). Class edits in a state use the `setStateClasses` edit. | The engine has the edit, but the interface has no control for it. | M |
+| D-06a | Show component variants and states. Add daemon calls for `Surface.variants` and `Surface.states`, and show the result for the active component. | The engine reads variants, but the daemon does not give them to Meru. | S |
+| D-06b | Edit component variants. The user can add a variant prop and set its default with `addVariantProp` and `setVariantDefault`. | The engine has the edits, but the interface has no control for them. Needs D-06a. | M |
+| D-07 | Select one of several UIs. When the open folder has more than one Svelte project, show a picker. | Today, Design always selects the first project by folder name (`ui`, `web`, `frontend`, and more). | S |
+| D-08 | Custom breakpoints. The user can type a width in addition to Fit, 1280, 768, and 390. Meru keeps the value for each project. | The fixed widths do not match all design systems. | S |
+| D-09 | Keyboard shortcuts for Design mode. Add shortcuts and command palette entries for Select and Interact, for the breakpoints, and for Page and Component mode. | Today, these controls work only with the mouse. | S |
+| D-10 | Clear dev server errors. When `vite dev` stops, the Design error banner shows the last log lines and the command, with Copy and Retry buttons. | Today, the error is a short status text. | S |
+
+## Parking lot
+
+These problems are outside the Design side. Sprints do not work on them unless the user moves them to the list above.
+
+- Some code comments in `winc-pty`, `winc-app`, and `winc-version` name scripts from the `release/` folder. That folder was removed.
+- The first commit on `origin` contains `engine/node_modules` (576 files) and `engine/dist` (26 files).
+
+## Done
+
+| ID | Item | Sprint |
+| --- | --- | --- |
+| None | Open nested Svelte and Vite projects (`fracta/ui`, `yuj/ui`) in Design, with `App.svelte` and any component. | Before the program |
