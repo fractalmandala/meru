@@ -66,10 +66,11 @@ A sprint is done only when the verification record and the live check show a pas
 
 The `target` folder holds the Rust build output. It grows with each build.
 
-1. Measure the folder with `du -sh target` at the start and at the end of each sprint. Write both sizes in `SPRINTS.md`.
-2. At the end of each sprint, delete `target/debug/incremental` and `target/release/incremental`. Cargo makes these again when it needs them.
-3. If the folder is larger than 10 GB at any measurement, do step 2 at that time.
-4. If the folder is still larger than 15 GB after step 2, run `cargo clean`. This command also deletes the built `Meru.app` and the DMG in `target/release`. Write this in the sprint report.
+1. Measure the folder with `du -sh target` at the start and at the end of each sprint. Write both sizes in `SPRINTS.md`. Cargo makes hard links, so Finder and `du -shl` show a larger number than the real disk use. `du -sh` shows the real disk use.
+2. At the end of each sprint, after the live check, delete `target/debug`. It holds several copies of the large crates (for tests, clippy, and the debug build), and the incremental cache alone is a small part of it. Cargo builds it again when the next sprint needs it.
+3. If the folder is larger than 8 GB at any measurement, delete `target/debug/incremental` at that time.
+4. If the folder is still larger than 12 GB after step 3, delete `target/debug`. Write this in the sprint report.
+5. Do not delete `target/release` in a sprint. It holds the built `Meru.app` and the DMG.
 
 ## Checks
 

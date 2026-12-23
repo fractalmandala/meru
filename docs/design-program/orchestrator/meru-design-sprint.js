@@ -151,7 +151,7 @@ Task: close the sprint with status "${status}".
 3. ${status !== 'blocked'
     ? 'Add a "User guide" section to the report: where the feature is in Meru and how to use it, step by step.'
     : `Add a "Blocked" section to the report with the remaining failures: ${JSON.stringify(verdict ? verdict.failures : [])}.`}
-4. Delete target/debug/incremental and target/release/incremental, then run \`du -sh target\`. Apply the other size rules.
+4. If the spec has no live check, delete target/debug. If it has a live check, delete only target/debug/incremental, because the orchestrator needs the build for the live check and deletes target/debug after it. Then run \`du -sh target\` and apply the other size rules.
 5. In docs/design-program/SPRINTS.md, fill this sprint's row: status, links to the spec, report, and test report, and "Target at end".
 6. In docs/design-program/BACKLOG.md, ${status === 'done' ? `move ${args.backlog} to Done with sprint ${args.sprint}` : status === 'verified' ? `mark ${args.backlog} as "verified, live check pending"` : `mark ${args.backlog} as blocked`}, and add any follow-ups from the report to the list.
 7. Stage only the files of this sprint (code, tests, docs) and make one local commit with the subject "${status === 'blocked' ? 'chore' : 'feat'}: design sprint ${args.sprint} ${args.slug.replace(/-/g, ' ')}". Do not push. Then write the short hash of that commit into the Commit cell of the SPRINTS.md row and make a second local commit with only that change, subject "docs: record design sprint ${args.sprint} commit". Do not amend.
