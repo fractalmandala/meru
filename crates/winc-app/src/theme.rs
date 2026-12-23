@@ -863,6 +863,8 @@ pub const BAR_HEIGHT: f32 = 36.0;
 pub const BUTTON: f32 = 28.0;
 /// 工具栏、查找条、列表行上的图标按钮。
 pub const BUTTON_SMALL: f32 = 24.0;
+/// 编辑区标签栏下方路径栏的高度。
+pub const BREADCRUMB_HEIGHT: f32 = 24.0;
 /// 插件工具栏高度，按钮上下各留一个逻辑像素。
 pub const PLUGIN_TOOLBAR_HEIGHT: f32 = BUTTON_SMALL + BUTTON_GAP;
 /// 查找选项开关（Aa、ab、.*）和「过滤」按钮的宽度；图标有两个字符宽，因此比 `BUTTON_SMALL` 宽，

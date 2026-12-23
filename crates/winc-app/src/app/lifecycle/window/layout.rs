@@ -135,6 +135,11 @@ impl App {
         }
         self.sync_plugin_selection();
         self.sync_plugin_buttons();
+        // 路径栏在插件工具栏之上：先留出路径栏，工具栏接在它下面。
+        if self.shows_breadcrumbs() {
+            self.layout.reserve_breadcrumbs();
+        }
+        self.close_stale_crumb_menu();
         if self.design.mode == design::AppMode::Code
             && !self.showing_background_pane()
             && !self
@@ -145,12 +150,13 @@ impl App {
         }
         // 快速打开面板至少显示一行，最多显示 `PICKER_MAX_ROWS` 行，且不能延伸到状态栏。
         if self.overlays.picker.open {
-            let bar = self.layout.plugin_toolbar;
-            let top = if bar.y == TOP_BAR_END {
-                bar.bottom()
-            } else {
-                TOP_BAR_END
-            };
+            // 打开在标签栏正下方的路径栏、插件工具栏之下。
+            let mut top = TOP_BAR_END;
+            for bar in [self.layout.breadcrumbs, self.layout.plugin_toolbar] {
+                if bar.h > 0.0 && bar.y == top {
+                    top = bar.bottom();
+                }
+            }
             let room = (h - status_height - top - BAR_HEIGHT - 2.0 * PICKER_PAD - 16.0).max(0.0);
             let most = ((room / PICKER_ROW).floor() as usize).clamp(1, PICKER_MAX_ROWS);
             self.layout

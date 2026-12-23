@@ -1,16 +1,17 @@
 //! Native `cpui_render` view for the Agent chat panel (pi).
 
-use cpui_render::{Color, Font, Frame, Rect};
+use cpui_render::{Color, ColorStop, Font, Frame, GradientShape, Rect};
 use pi_chat_core::session::{DialogKind, NoticeKind, Status, ToolStatus};
-use pi_chat_core::settings::AccessMode;
+use pi_chat_core::settings::{AccessMode, thinking_description};
 
 use super::{
-    CodeHighlight, draw_action_button, draw_code_area, draw_input_frame, draw_panel_scrollbar,
-    draw_panel_subheader, draw_row_highlight,
+    CodeHighlight, draw_action_button, draw_chip_button, draw_code_area, draw_input_frame,
+    draw_panel_scrollbar, draw_panel_subheader, draw_row_highlight,
 };
 use crate::app::tools::chat::{
-    ChatPlace, ChatRow, MENTION_VISIBLE, chat_place, dialog_buttons, tool_status_label,
-    transcript_rows,
+    ChatPlace, ChatRow, MENTION_VISIBLE, MODEL_HEADER_H, MODEL_ROW_H, ModelChip, ModelListItem,
+    ModelRow, chat_place, dialog_buttons, model_count_label, model_list, thinking_label,
+    tool_status_label, transcript_rows,
 };
 use crate::app::tools::{ToolFocus, ToolHit};
 use crate::app::{App, Focus, Hover};
@@ -21,8 +22,9 @@ use crate::view::{draw_bar_field, ellipsize, ui_text, ui_text_small};
 const PAD: f32 = 12.0;
 const MENTION_ROW_H: f32 = 26.0;
 const ACCESS_ROW_H: f32 = 44.0;
-const MODEL_ROW_H: f32 = 24.0;
-const MODEL_VISIBLE: usize = 10;
+const QUERY_H: f32 = 30.0;
+const CHIP_ROW_H: f32 = 28.0;
+const COUNT_H: f32 = 24.0;
 const FOOTER_H: f32 = 28.0;
 
 /// One wrapped line of the transcript.
@@ -38,6 +40,7 @@ struct Line {
 pub(super) fn draw_chat(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     if area.w <= 20.0 || area.h <= 20.0 {
         app.tools.chat.mention_rect = None;
+        app.tools.chat.model_rect = None;
         return;
     }
     let palette = std::sync::Arc::clone(&app.palette);
@@ -99,6 +102,7 @@ pub(super) fn draw_chat(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     };
     if let Some(message) = message {
         app.tools.chat.mention_rect = None;
+        app.tools.chat.model_rect = None;
         app.tools.chat.composer_rect = Rect::default();
         draw_note(app, frame, body, message);
         return;
@@ -120,8 +124,13 @@ pub(super) fn draw_chat(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
         access_open,
         ToolHit::ChatAccess,
     );
+    // The thinking level button always shows its full label. When the footer is narrow, the
+    // hint goes first, then the model label gets shorter.
+    let thinking_label = format!("{} ▾", app.tools.chat.thinking_button_label());
+    let thinking_w = frame.measure(small_font, &thinking_label).ceil() + 16.0;
     let model_label = format!("{} ▾", app.tools.chat.model_label());
-    let model_room = (footer.right() - access_rect.right() - PAD - 6.0).max(40.0);
+    let model_room =
+        (footer.right() - access_rect.right() - PAD - 6.0 - thinking_w - 6.0).max(40.0);
     let model_shown = ellipsize(frame, &model_label, app.fonts.ui_small, model_room - 16.0);
     let model_w = (frame.measure(small_font, &model_shown).ceil() + 16.0).min(model_room);
     let model_rect = Rect::new(access_rect.right() + 6.0, footer.y + 3.0, model_w, 22.0);
@@ -135,8 +144,19 @@ pub(super) fn draw_chat(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
         model_open,
         ToolHit::ChatModel,
     );
+    let thinking_rect = Rect::new(model_rect.right() + 6.0, footer.y + 3.0, thinking_w, 22.0);
+    let thinking_open = app.tools.chat.thinking_open;
+    draw_action_button(
+        app,
+        frame,
+        thinking_rect,
+        footer,
+        &thinking_label,
+        thinking_open,
+        ToolHit::ChatThinking,
+    );
     let hint = "Enter to send · Shift+Enter for a new line";
-    let room = footer.right() - model_rect.right() - PAD - 8.0;
+    let room = footer.right() - thinking_rect.right() - PAD - 8.0;
     if room > 60.0 {
         let shown = ellipsize(frame, hint, app.fonts.ui_small, room);
         let w = frame.measure(small_font, &shown);
@@ -209,8 +229,12 @@ pub(super) fn draw_chat(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
     if access_open {
         draw_access_picker(app, frame, body, access_rect);
     }
+    if thinking_open {
+        draw_thinking_picker(app, frame, body, thinking_rect);
+    }
+    app.tools.chat.model_rect = None;
     if model_open {
-        draw_model_picker(app, frame, body, model_rect);
+        draw_model_picker(app, frame, area, composer);
     }
     let overlay: Vec<_> = app.hits.tools.drain(base..).collect();
     app.hits.tools.splice(0..0, overlay);
@@ -580,23 +604,43 @@ fn draw_mentions(app: &mut App, frame: &mut Frame<'_>, body: Rect, composer: Rec
     draw_panel_scrollbar(frame, p, rows_area, scroll, content_h);
 }
 
-fn draw_model_picker(app: &mut App, frame: &mut Frame<'_>, body: Rect, button: Rect) {
+/// The model popover: the search field, the chip row, the model list, and the footer row,
+/// above the composer and as wide as it.
+fn draw_model_picker(app: &mut App, frame: &mut Frame<'_>, panel: Rect, composer: Rect) {
     let palette = std::sync::Arc::clone(&app.palette);
     let p = &*palette;
-    let rows = app.tools.chat.model_rows();
-    let selected = app.tools.chat.model_selected;
-    // Keep the selected row in view.
-    let first = selected.saturating_sub(MODEL_VISIBLE - 1);
-    let shown = rows.len().clamp(1, MODEL_VISIBLE);
-    let query_h = 30.0;
-    let w = (body.w - 16.0).clamp(160.0, 380.0);
-    let h = query_h + shown as f32 * MODEL_ROW_H + 10.0;
-    let x = button.x.min(body.right() - 8.0 - w).max(body.x + 8.0);
-    let rect = Rect::new(x, (button.y - 4.0 - h).max(body.y), w, h);
-    draw_popup(frame, p, rect, body);
-    let inner = rect.inset(4.0, 4.0);
+    let chat = &app.tools.chat;
+    let items = chat.model_items();
+    let chips = chat.model_chips();
+    let rows = items
+        .iter()
+        .filter(|item| matches!(item, ModelListItem::Row(_)))
+        .count();
+    // The height comes from the full list, so that the popover keeps its place while the user
+    // types or picks a chip.
+    let full_h: f32 = (chat.chat.as_ref())
+        .map(|pi| {
+            pi.read(|s| {
+                model_list(s.models(), &chat.favorites, s.model(), "", None)
+                    .iter()
+                    .map(ModelListItem::height)
+                    .sum()
+            })
+        })
+        .unwrap_or(0.0_f32)
+        .max(MODEL_ROW_H);
+    let bottom = composer.y - 6.0;
+    let room = (bottom - (panel.y + 8.0)).max(0.0);
+    let fixed = 4.0 + QUERY_H + CHIP_ROW_H + COUNT_H + 4.0;
+    let h = (fixed + full_h).min(480.0).min(room);
+    let rect = Rect::new(composer.x, bottom - h, composer.w, h);
+    app.tools.chat.model_rect = Some(rect);
+    let clip = panel;
+    draw_popup(frame, p, rect, clip);
+    let inner = rect.inset(4.0, 4.0).intersect(clip);
 
-    let frect = Rect::new(inner.x + 2.0, inner.y + 2.0, inner.w - 4.0, query_h - 6.0);
+    // Search field.
+    let frect = Rect::new(inner.x + 2.0, inner.y + 2.0, inner.w - 4.0, QUERY_H - 6.0);
     let focused = app.focus == Focus::Tool(ToolFocus::ChatModelQuery);
     draw_input_frame(frame, p, frect, inner, focused, false);
     let mut field = std::mem::take(&mut app.tools.chat.model_query);
@@ -606,7 +650,7 @@ fn draw_model_picker(app: &mut App, frame: &mut Frame<'_>, body: Rect, button: R
             frame,
             frect.inset(6.0, 2.0),
             &mut field,
-            "Filter models",
+            "Search models",
             focused,
         )
     });
@@ -614,51 +658,253 @@ fn draw_model_picker(app: &mut App, frame: &mut Frame<'_>, body: Rect, button: R
     if let Some(c) = caret {
         app.ime.cursor = Some(c);
     }
-    app.hits.tools.push((frect, ToolHit::ChatModelQuery));
+    app.hits
+        .tools
+        .push((frect.intersect(inner), ToolHit::ChatModelQuery));
 
-    let list = Rect::new(
-        inner.x,
-        inner.y + query_h,
-        inner.w,
-        shown as f32 * MODEL_ROW_H,
+    // Chip row.
+    let chip_rect = Rect::new(inner.x, inner.y + QUERY_H, inner.w, CHIP_ROW_H).intersect(inner);
+    app.tools.chat.chip_rect = chip_rect;
+    draw_chip_row(app, frame, chip_rect, &chips);
+
+    // Footer row.
+    let count_rect = Rect::new(inner.x, inner.bottom() - COUNT_H, inner.w, COUNT_H);
+    ui_text_small(
+        frame,
+        app,
+        count_rect.x + 8.0,
+        count_rect,
+        &model_count_label(rows),
+        p.text_dim,
+        inner,
     );
-    if rows.is_empty() {
-        let text = if app.tools.chat.chat.is_some() {
-            "No model matches."
-        } else {
-            "Pi does not run yet."
-        };
-        let row = Rect::new(list.x + 6.0, list.y, list.w - 12.0, MODEL_ROW_H);
-        ui_text_small(frame, app, row.x, row, text, p.text_dim, list);
-        return;
+
+    // Model list.
+    let list_y = chip_rect.bottom();
+    let list = Rect::new(inner.x, list_y, inner.w, (count_rect.y - list_y).max(0.0));
+    app.tools.chat.model_list_rect = list;
+    let content_h: f32 = items.iter().map(ModelListItem::height).sum();
+    let max_scroll = (content_h - list.h).max(0.0);
+    app.tools.chat.model_max_scroll = max_scroll;
+    let scroll = app.tools.chat.model_scroll.clamp(0.0, max_scroll);
+    app.tools.chat.model_scroll = scroll;
+    if items.is_empty() {
+        let note = app.tools.chat.model_note();
+        let row = Rect::new(list.x + 8.0, list.y, list.w - 16.0, 28.0);
+        ui_text_small(frame, app, row.x, row, note, p.text_dim, list);
     }
-    for (slot, ix) in (first..rows.len()).take(MODEL_VISIBLE).enumerate() {
-        let item = &rows[ix];
-        let row = Rect::new(
-            list.x,
-            list.y + slot as f32 * MODEL_ROW_H,
-            list.w,
-            MODEL_ROW_H,
+    let selected = app.tools.chat.model_selected.min(rows.saturating_sub(1));
+    let mut y = list.y - scroll;
+    let mut row_ix = 0;
+    for item in &items {
+        let top = y;
+        y += item.height();
+        let is_row = matches!(item, ModelListItem::Row(_));
+        let ix = row_ix;
+        if is_row {
+            row_ix += 1;
+        }
+        if y <= list.y || top >= list.bottom() {
+            continue;
+        }
+        match item {
+            ModelListItem::Header(title) => {
+                let row = Rect::new(list.x, top, list.w, MODEL_HEADER_H);
+                ui_text_small(frame, app, row.x + 8.0, row, title, p.text_dim, list);
+            }
+            ModelListItem::Row(model) => {
+                let row = Rect::new(list.x, top, list.w, MODEL_ROW_H);
+                draw_model_row(app, frame, row, list, model, ix, ix == selected);
+            }
+        }
+    }
+    draw_panel_scrollbar(frame, p, list, scroll, content_h);
+    // The background last, so that the parts above win.
+    app.hits
+        .tools
+        .push((rect.intersect(clip), ToolHit::ChatModelPopover));
+}
+
+fn draw_chip_row(app: &mut App, frame: &mut Frame<'_>, area: Rect, chips: &[ModelChip]) {
+    let palette = std::sync::Arc::clone(&app.palette);
+    let p = &*palette;
+    let font = Font::ui(app.fonts.ui_small);
+    let widths: Vec<f32> = chips
+        .iter()
+        .map(|chip| frame.measure(font, &chip.text()).ceil() + 16.0)
+        .collect();
+    let gap = 5.0;
+    let total = widths.iter().sum::<f32>() + gap * widths.len().saturating_sub(1) as f32 + 8.0;
+    let max_scroll = (total - area.w).max(0.0);
+    app.tools.chat.chip_max_scroll = max_scroll;
+    let scroll = app.tools.chat.chip_scroll.clamp(0.0, max_scroll);
+    app.tools.chat.chip_scroll = scroll;
+    let active = app.tools.chat.model_chip.clone();
+    let mut x = area.x + 4.0 - scroll;
+    for (ix, (chip, w)) in chips.iter().zip(&widths).enumerate() {
+        let rect = Rect::new(x, area.y + 3.0, *w, CHIP_ROW_H - 6.0);
+        x += w + gap;
+        if rect.right() <= area.x || rect.x >= area.right() {
+            continue;
+        }
+        let on = active.as_ref() == Some(&chip.filter);
+        draw_chip_button(
+            app,
+            frame,
+            rect,
+            area,
+            &chip.text(),
+            on,
+            ToolHit::ChatModelChip(ix),
         );
-        let hit = ToolHit::ChatModelRow(ix);
+    }
+    // Fades at the ends show that more chips are there.
+    let fade_w = 18.0;
+    let edge = p.popup_bg;
+    if scroll > 0.5 {
+        let stops = [
+            ColorStop::new(edge, 0.0),
+            ColorStop::new(edge.alpha(0.0), 1.0),
+        ];
+        let fade = Rect::new(area.x, area.y, fade_w, area.h);
+        frame.fill_gradient(fade, 0.0, GradientShape::Linear(90.0), &stops, area);
+    }
+    if scroll < max_scroll - 0.5 {
+        let stops = [
+            ColorStop::new(edge.alpha(0.0), 0.0),
+            ColorStop::new(edge, 1.0),
+        ];
+        let fade = Rect::new(area.right() - fade_w, area.y, fade_w, area.h);
+        frame.fill_gradient(fade, 0.0, GradientShape::Linear(90.0), &stops, area);
+    }
+}
+
+fn draw_model_row(
+    app: &mut App,
+    frame: &mut Frame<'_>,
+    row: Rect,
+    list: Rect,
+    model: &ModelRow,
+    ix: usize,
+    selected: bool,
+) {
+    let palette = std::sync::Arc::clone(&app.palette);
+    let p = &*palette;
+    let hit = ToolHit::ChatModelRow(ix);
+    let star_hit = ToolHit::ChatModelStar(ix);
+    let hovered = matches!(app.pointer.hover, Hover::Tool(h) if h == hit || h == star_hit);
+    if model.active {
+        frame.rect_clipped(row, 4.0, p.accent.alpha(0.12), list);
+    }
+    draw_row_highlight(frame, p, row, list, selected, hovered);
+
+    // Tile with the first letter of the provider.
+    let tile = Rect::new(row.x + 8.0, row.y + (MODEL_ROW_H - 24.0) * 0.5, 24.0, 24.0);
+    frame.rect_clipped(tile, 5.0, p.group_bg, list);
+    let letter_w = frame.measure(Font::ui(app.fonts.ui_small), &model.letter);
+    ui_text_small(
+        frame,
+        app,
+        tile.x + (tile.w - letter_w) * 0.5,
+        tile,
+        &model.letter,
+        p.text_muted,
+        list,
+    );
+
+    // Star at the right end, and the check mark of the active model next to it.
+    let star = Rect::new(row.right() - 30.0, row.y, 28.0, MODEL_ROW_H);
+    let star_color = if model.favorite { p.accent } else { p.text_dim };
+    icons::star(
+        frame,
+        (star.x + star.w * 0.5, row.y + MODEL_ROW_H * 0.5),
+        model.favorite,
+        star_color,
+        list,
+    );
+    if model.active {
+        icons::check(
+            frame,
+            (star.x - 8.0, row.y + MODEL_ROW_H * 0.5),
+            10.0,
+            p.accent,
+            list,
+        );
+    }
+
+    let text_x = tile.right() + 10.0;
+    let room = (star.x - 18.0 - text_x).max(20.0);
+    let line1 = Rect::new(text_x, row.y + 3.0, room, 18.0);
+    let line2 = Rect::new(text_x, row.y + 21.0, room, 16.0);
+    let name = ellipsize(frame, &model.name, app.fonts.ui, room).into_owned();
+    ui_text(frame, app, line1.x, line1, &name, p.text, list);
+    let meta = ellipsize(frame, &model.meta, app.fonts.ui_small, room).into_owned();
+    ui_text_small(frame, app, line2.x, line2, &meta, p.text_dim, list);
+
+    app.hits.tools.push((star.intersect(list), star_hit));
+    app.hits.tools.push((row.intersect(list), hit));
+}
+
+/// The thinking level list above its button.
+fn draw_thinking_picker(app: &mut App, frame: &mut Frame<'_>, body: Rect, button: Rect) {
+    let palette = std::sync::Arc::clone(&app.palette);
+    let p = &*palette;
+    let levels = app.tools.chat.thinking_rows();
+    let active = app.tools.chat.thinking_level();
+    let w = (body.w - 16.0).clamp(120.0, 240.0);
+    let h = levels.len() as f32 * ACCESS_ROW_H + 8.0;
+    let x = button.x.min(body.right() - 8.0 - w).max(body.x + 8.0);
+    let rect = Rect::new(x, (button.y - 4.0 - h).max(body.y), w, h);
+    draw_popup(frame, p, rect, body);
+    let inner = rect.inset(4.0, 4.0);
+    for (ix, level) in levels.iter().enumerate() {
+        let row = Rect::new(
+            inner.x,
+            inner.y + ix as f32 * ACCESS_ROW_H,
+            inner.w,
+            ACCESS_ROW_H,
+        );
+        let hit = ToolHit::ChatThinkingRow(ix);
         let hovered = app.pointer.hover == Hover::Tool(hit);
-        draw_row_highlight(frame, p, row, list, ix == selected, hovered);
-        let label = ellipsize(frame, &item.label, app.fonts.ui, row.w - 40.0).into_owned();
-        let color = if item.favorite { p.accent } else { p.text };
-        ui_text(frame, app, row.x + 8.0, row, &label, color, list);
-        if item.active {
+        draw_row_highlight(frame, p, row, inner, false, hovered);
+        let top = Rect::new(row.x + 10.0, row.y + 4.0, row.w - 40.0, 18.0);
+        let bottom = Rect::new(row.x + 10.0, row.y + 22.0, row.w - 40.0, 18.0);
+        ui_text(
+            frame,
+            app,
+            top.x,
+            top,
+            &thinking_label(level),
+            p.text,
+            inner,
+        );
+        let description = ellipsize(
+            frame,
+            thinking_description(level),
+            app.fonts.ui_small,
+            bottom.w,
+        )
+        .into_owned();
+        ui_text_small(
+            frame,
+            app,
+            bottom.x,
+            bottom,
+            &description,
+            p.text_dim,
+            inner,
+        );
+        if active.as_deref() == Some(level.as_str()) {
             icons::check(
                 frame,
-                (row.right() - 14.0, row.y + MODEL_ROW_H * 0.5),
+                (row.right() - 16.0, row.y + ACCESS_ROW_H * 0.5),
                 10.0,
                 p.accent,
-                list,
+                inner,
             );
         }
-        app.hits.tools.push((row, hit));
+        app.hits.tools.push((row.intersect(body), hit));
     }
-    let content_h = rows.len() as f32 * MODEL_ROW_H;
-    draw_panel_scrollbar(frame, p, list, first as f32 * MODEL_ROW_H, content_h);
 }
 
 fn access_icon(

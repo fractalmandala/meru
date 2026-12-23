@@ -285,10 +285,20 @@ pub enum ToolHit {
     ChatAccessRow(usize),
     /// Agent chat model picker button.
     ChatModel,
-    /// Agent chat model picker row (index into the rows for the query).
+    /// Agent chat model picker row (index into the rows for the query and the chip).
     ChatModelRow(usize),
     /// Agent chat query field of the model picker.
     ChatModelQuery,
+    /// Agent chat star of a model row (index into the rows for the query and the chip).
+    ChatModelStar(usize),
+    /// Agent chat chip of the model popover (index into the chips).
+    ChatModelChip(usize),
+    /// Agent chat background of the model popover.
+    ChatModelPopover,
+    /// Agent chat thinking level button.
+    ChatThinking,
+    /// Agent chat thinking level row (index into the rows of the list).
+    ChatThinkingRow(usize),
     /// Agent chat dialog button at index.
     ChatDialogButton(usize),
     /// Agent chat mention list row (index into the matches).
@@ -326,6 +336,7 @@ impl ToolHit {
                 | Self::ProblemsPanel
                 | Self::ChatPanel
                 | Self::ChatTranscript
+                | Self::ChatModelPopover
                 | Self::OklchSlider(_)
                 | Self::OklchGraph(_)
                 | Self::OklchCloud
@@ -674,7 +685,7 @@ impl App {
             ToolFocus::FractalstylerNewFile => {}
             ToolFocus::FractalstylerBody => self.tools.fractalstyler.mark_dirty(),
             ToolFocus::ChatComposer => self.chat_composer_changed(),
-            ToolFocus::ChatModelQuery => self.tools.chat.model_selected = 0,
+            ToolFocus::ChatModelQuery => self.tools.chat.reset_model_selection(),
         }
     }
 
@@ -712,7 +723,8 @@ impl App {
     }
 
     /// Scroll the active tool panel by vertical delta `dy` (logical pixels; positive scrolls down).
-    pub(in crate::app) fn scroll_tool_by(&mut self, kind: ToolKind, dy: f32) {
+    /// `along` is the main axis of the wheel, for rows that scroll sideways.
+    pub(in crate::app) fn scroll_tool_by(&mut self, kind: ToolKind, dy: f32, along: f32) {
         match kind {
             ToolKind::OklchLab => {
                 let s = &mut self.tools.oklch;
@@ -750,7 +762,14 @@ impl App {
             ToolKind::Chat => {
                 let (x, y) = self.pointer.mouse;
                 let s = &mut self.tools.chat;
-                if s.composer_rect.contains(x, y) {
+                if s.model_open && s.model_rect.is_some_and(|r| r.contains(x, y)) {
+                    // The wheel over the popover never scrolls the transcript under it.
+                    if s.chip_rect.contains(x, y) {
+                        s.chip_scroll = (s.chip_scroll + along).clamp(0.0, s.chip_max_scroll);
+                    } else if s.model_list_rect.contains(x, y) {
+                        s.model_scroll = (s.model_scroll + dy).clamp(0.0, s.model_max_scroll);
+                    }
+                } else if s.composer_rect.contains(x, y) {
                     s.composer.view.scroll = (s.composer.view.scroll + dy).max(0.0);
                 } else if let Some(m) = s
                     .mention
@@ -829,6 +848,11 @@ impl App {
             | ToolHit::ChatModel
             | ToolHit::ChatModelRow(_)
             | ToolHit::ChatModelQuery
+            | ToolHit::ChatModelStar(_)
+            | ToolHit::ChatModelChip(_)
+            | ToolHit::ChatModelPopover
+            | ToolHit::ChatThinking
+            | ToolHit::ChatThinkingRow(_)
             | ToolHit::ChatDialogButton(_)
             | ToolHit::ChatMentionRow(_)
             | ToolHit::ChatTranscript
@@ -1096,6 +1120,7 @@ impl App {
             ToolHit::ChatRestart => "Start pi again",
             ToolHit::ChatAccess => "Access mode",
             ToolHit::ChatModel => "Model",
+            ToolHit::ChatThinking => "Thinking level",
             _ => return None,
         };
         Some((rect, label.to_owned()))

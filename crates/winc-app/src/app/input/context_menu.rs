@@ -114,6 +114,8 @@ pub enum MenuButton {
     TerminalShells,
     /// 状态栏路径中的第几段（从 0 起）。
     Crumb(usize),
+    /// 编辑区路径栏中的第几段（从 0 起）。
+    EditorCrumb(usize),
     /// 状态栏右侧的缩进、行尾等项。
     Status(StatusItem),
 }

@@ -1,12 +1,16 @@
 //! 颜色装饰器的交互式取色器浮窗：点击编辑器中的颜色色块弹出，支持 HSV 色域选择、色相与
-//! 透明度滑块、原色/当前色对比预览以及 `hex` / `rgb` / `hsl` 格式切换，拖动时实时写回文档。
+//! 透明度滑块、原色/当前色对比预览以及 `hex` / `rgb` / `hsl` / `oklch` 四种格式切换，拖动时实时
+//! 写回文档。
 
 use std::ops::Range;
 
-use cpui_render::Rect;
+use cpui_render::{Font, Rect};
 use winc_editor::{ColorFormat, DocumentId, format_color};
 
 use crate::app::App;
+
+/// 格式切换按钮上最宽的标签。
+pub(crate) const WIDEST_TAG: &str = "OKLCH";
 
 /// 编辑区中绘制的一个色块的命中信息（每帧绘制时记录）。
 #[derive(Debug, Clone, Copy)]
@@ -51,6 +55,10 @@ pub(crate) struct ColorPicker {
     pub alpha: f32,
     /// 打开时的原始 RGBA 与格式，用于对比预览及按 `Esc` 撤销。
     pub original: ([u8; 4], ColorFormat),
+    /// 打开时的原字面量：`oklch()` 的色值与格式回到原始值时原样写回，不因 8 位色值而改变写法。
+    pub original_text: String,
+    /// 格式切换按钮的宽度：按最宽的标签 `OKLCH` 量出。
+    pub tag_w: f32,
     /// 触发取色器的色块矩形，用于定位浮窗。
     pub anchor: Rect,
     /// 当前正在拖动的滑块或区域。
@@ -88,15 +96,22 @@ impl ColorPicker {
 
     /// 返回当前格式化后的颜色字面量文本。
     pub(crate) fn formatted(&self) -> String {
-        format_color(self.rgba(), self.format)
+        let rgba = self.rgba();
+        // 只对 `oklch()`：其余格式保持原来的写法。
+        let oklch = matches!(self.format, ColorFormat::Oklch(_));
+        if oklch && rgba == self.original.0 && self.format == self.original.1 {
+            return self.original_text.clone();
+        }
+        format_color(rgba, self.format)
     }
 
-    /// 返回当前格式短标签（`HEX` / `RGB` / `HSL`）。
+    /// 返回当前格式短标签（`HEX` / `RGB` / `HSL` / `OKLCH`）。
     pub(crate) fn format_tag(&self) -> &'static str {
         match self.format {
             ColorFormat::Hex => "HEX",
             ColorFormat::Rgb => "RGB",
             ColorFormat::Hsl => "HSL",
+            ColorFormat::Oklch(_) => WIDEST_TAG,
         }
     }
 
@@ -150,7 +165,7 @@ impl ColorPicker {
         let alpha_bar = Rect::new(bar_x, cy + CONTROLS_H - BAR_H, bar_w, BAR_H);
         cy += CONTROLS_H + GAP;
 
-        let tag_w = 44.0;
+        let tag_w = self.tag_w.max(44.0);
         let format_button = Rect::new(panel.right() - PAD - tag_w, cy, tag_w, FOOTER_H);
 
         ColorPickerParts {
@@ -228,7 +243,17 @@ impl App {
         let Some((range, rgba, format)) = doc.swatch_at(hit.line, hit.col) else {
             return;
         };
+        let Some(original_text) = doc
+            .text()
+            .rope()
+            .filter(|rope| range.end <= rope.len_chars())
+            .map(|rope| rope.slice(range.clone()).to_string())
+        else {
+            return;
+        };
         let (h, s, v, alpha) = rgba_to_hsva(rgba);
+        let font = Font::ui(self.fonts.ui_small);
+        let tag_w = self.frame.fonts.measure(font, WIDEST_TAG).ceil() + 16.0;
         self.overlays.color_picker = Some(ColorPicker {
             doc: hit.doc,
             range,
@@ -238,6 +263,8 @@ impl App {
             v,
             alpha,
             original: (rgba, format),
+            original_text,
+            tag_w,
             anchor: hit.rect,
             drag: None,
             undo_grouped: false,
@@ -456,5 +483,124 @@ mod tests {
                 .to_string(),
             "a { color: #ff0000; }"
         );
+    }
+
+    fn text(app: &App) -> String {
+        app.editor
+            .active()
+            .unwrap()
+            .text()
+            .rope()
+            .unwrap()
+            .to_string()
+    }
+
+    fn center(r: Rect) -> (f32, f32) {
+        (r.x + r.w * 0.5, r.y + r.h * 0.5)
+    }
+
+    #[test]
+    fn color_picker_writes_oklch_forms() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("colors.css");
+        let original =
+            "a { color: oklch(77.4% 0.15 57); }\nb { color: oklch(0.774 0.15 57 / 0.5); }\n";
+        std::fs::write(&file, original).unwrap();
+        let mut app = App::for_test(
+            winc_editor::Editor::default(),
+            winc_config::Config::default(),
+        );
+        app.open_path(&file);
+        let doc_id = app.editor.active().unwrap().id;
+        let scan = |app: &mut App| {
+            app.editor
+                .active_mut()
+                .unwrap()
+                .update_swatches(std::slice::from_ref(&(0..2)), true);
+        };
+        let hit = |line: usize| SwatchHit {
+            doc: doc_id,
+            line,
+            col: 11,
+            rect: Rect::new(20.0, 20.0, 12.0, 12.0),
+        };
+        let parts = |app: &App| {
+            let picker = app.overlays.color_picker.as_ref().unwrap();
+            picker.parts(app.layout.window.w, app.layout.window.h)
+        };
+
+        // B40: opening the picker does not change the text.
+        scan(&mut app);
+        app.open_color_picker(hit(1));
+        let picker = app.overlays.color_picker.as_ref().unwrap();
+        assert_eq!(picker.format_tag(), "OKLCH");
+        assert_eq!(picker.formatted(), "oklch(0.774 0.15 57 / 0.5)");
+        assert_eq!(text(&app), original);
+        // B42: the button is wide enough for `OKLCH`.
+        let font = cpui_render::Font::ui(app.fonts.ui_small);
+        let tag = app.frame.fonts.measure(font, "OKLCH");
+        assert!(
+            parts(&app).format_button.w >= tag,
+            "{} < {tag}",
+            parts(&app).format_button.w
+        );
+
+        // B41: a hue change keeps the decimal form and the alpha.
+        let mut picker = app.overlays.color_picker.take().unwrap();
+        picker.h = 200.0;
+        app.write_color_picker(&mut picker);
+        app.overlays.color_picker = Some(picker);
+        let line = text(&app).lines().nth(1).unwrap().to_owned();
+        assert!(line.starts_with("b { color: oklch(0."), "{line}");
+        assert!(line.ends_with(" / 0.502); }"), "{line}");
+        assert!(!line.contains('%'), "{line}");
+        // B43: a click on the old color half restores the original text.
+        let (x, y) = center(parts(&app).preview_old);
+        assert!(app.press_color_picker(x, y));
+        assert_eq!(text(&app), original);
+        // B43: one undo step for the whole session.
+        let mut picker = app.overlays.color_picker.take().unwrap();
+        for h in [40.0, 90.0, 150.0] {
+            picker.h = h;
+            app.write_color_picker(&mut picker);
+        }
+        app.overlays.color_picker = Some(picker);
+        app.close_color_picker(false);
+        assert_ne!(text(&app), original);
+        app.run(winc_editor::Command::Undo);
+        assert_eq!(text(&app), original);
+
+        // B41: the percent form stays the percent form.
+        scan(&mut app);
+        app.open_color_picker(hit(0));
+        let mut picker = app.overlays.color_picker.take().unwrap();
+        picker.h = 120.0;
+        app.write_color_picker(&mut picker);
+        app.overlays.color_picker = Some(picker);
+        let line = text(&app).lines().next().unwrap().to_owned();
+        assert!(line.starts_with("a { color: oklch("), "{line}");
+        assert!(line.contains("% "), "{line}");
+        assert!(!line.contains(" / "), "{line}");
+
+        // B42: four clicks on the format button give HEX, RGB, HSL, and OKLCH, and the code
+        // follows.
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            let (x, y) = center(parts(&app).format_button);
+            app.press_color_picker(x, y);
+            let picker = app.overlays.color_picker.as_ref().unwrap();
+            let code = text(&app).lines().next().unwrap().to_owned();
+            assert!(code.contains(&picker.formatted()), "{code}");
+            seen.push(picker.format_tag());
+        }
+        assert_eq!(seen, ["HEX", "RGB", "HSL", "OKLCH"]);
+        let code = text(&app).lines().next().unwrap().to_owned();
+        assert!(
+            code.starts_with("a { color: oklch(") && code.contains("% "),
+            "{code}"
+        );
+        // B43: Escape restores the original text.
+        app.close_color_picker(true);
+        assert_eq!(text(&app), original);
     }
 }

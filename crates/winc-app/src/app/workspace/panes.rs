@@ -294,6 +294,7 @@ impl App {
         let l = &mut self.layout;
         l.tabs = rects.tabs;
         l.plugin_toolbar = Rect::default();
+        l.breadcrumbs = Rect::default();
         l.editor = rects.editor;
         l.gutter = Rect::new(rects.editor.x, rects.editor.y, gutter, rects.editor.h);
         l.text = Rect::new(

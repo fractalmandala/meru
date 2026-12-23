@@ -116,6 +116,8 @@ pub enum Hover {
     RowAction(usize, RowAction),
     /// 状态栏路径中的一段，参数是段序号。
     Crumb(usize),
+    /// 编辑区路径栏中的一段，参数是段序号。
+    EditorCrumb(usize),
     /// 状态栏右侧可点击的一项（缩进、行尾）。
     Status(StatusItem),
     /// 状态栏中被截短的消息。

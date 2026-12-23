@@ -40,6 +40,7 @@ use animation::{
 };
 pub(crate) use diff::{DIFF_TEXT_PAD, DiffParts, DiffTarget, HunkKind, diff_parts};
 pub use editor::PromptKind;
+pub(crate) use status::breadcrumb::{Crumb, CrumbBar};
 pub use editor::conflict::{ConflictAction, OverwriteChoice};
 pub use editor::editing::BraceKey;
 pub use editor::folding::FoldMotion;

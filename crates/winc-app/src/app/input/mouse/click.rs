@@ -709,7 +709,8 @@ impl App {
             Target::RulerChange(hunk) => self.go_to_change(hunk),
             Target::Scrollbar(bar, grab) => self.grab_scrollbar(bar, grab),
             Target::Minimap => self.press_minimap(y),
-            Target::Crumb(index) => self.open_crumb_menu(index),
+            Target::Crumb(index) => self.open_crumb_menu(crate::app::CrumbBar::Status, index),
+            Target::EditorCrumb(index) => self.open_crumb_menu(crate::app::CrumbBar::Editor, index),
             Target::StatusMessage => {}
             Target::Status(item) => self.open_status_menu(item),
             Target::TitleBar => self.click_title_bar(x, y),

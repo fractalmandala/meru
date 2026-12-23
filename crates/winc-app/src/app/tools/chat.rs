@@ -14,7 +14,7 @@ use pi_chat_core::protocol::PiModel;
 use pi_chat_core::session::{
     Block, ChatSession, DialogKind, Entry, NoticeKind, SendBehavior, Status, ToolStatus, UiDialog,
 };
-use pi_chat_core::settings::{AccessMode, model_key};
+use pi_chat_core::settings::{AccessMode, ThinkingLevel, model_key};
 use pi_chat_core::{ChatUpdate, PiChat, PiChatSettings, StartOptions};
 use winc_editor::FileIndex;
 use winit::keyboard::{Key, NamedKey};
@@ -124,43 +124,244 @@ fn save_settings_fields(path: &Path, fields: &[(&str, serde_json::Value)]) -> st
     std::fs::write(path, body)
 }
 
-/// One row of the model picker.
+/// Height of a model row in the model popover.
+pub const MODEL_ROW_H: f32 = 40.0;
+/// Height of a group header in the model popover.
+pub const MODEL_HEADER_H: f32 = 22.0;
+
+/// The filter of a chip in the model popover.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChipFilter {
+    /// The favorite models.
+    Favorites,
+    /// The models of one provider.
+    Provider(String),
+}
+
+/// One chip of the model popover.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelChip {
+    /// "Favorites" or the provider name.
+    pub label: String,
+    /// The number of models of the chip, without the query.
+    pub count: usize,
+    /// The models that the chip shows.
+    pub filter: ChipFilter,
+}
+
+impl ModelChip {
+    /// The text of the chip, for example "anthropic 12".
+    pub fn text(&self) -> String {
+        format!("{} {}", self.label, self.count)
+    }
+}
+
+/// One model row of the model popover.
 #[derive(Debug, Clone)]
 pub struct ModelRow {
-    /// "provider / model".
-    pub label: String,
+    /// Line 1: the name that pi reports, else the model ID.
+    pub name: String,
+    /// Line 2: the provider, the context window, and "reasoning".
+    pub meta: String,
+    /// The letter of the tile: the first letter of the provider, in upper case.
+    pub letter: String,
     /// The model that a click selects.
     pub model: PiModel,
     /// The model is a favorite of `pi-chat.json`.
     pub favorite: bool,
-    /// The model of the session (the check mark).
+    /// The model of the session (the filled background and the check mark).
     pub active: bool,
 }
 
-/// The rows of the model picker: the favorites first, then the other models, in the order of
-/// `models`. Each word of `query` must be in the label (upper and lower case are the same).
-pub fn model_rows(
+/// One item of the model list: a group header or a model row.
+#[derive(Debug, Clone)]
+pub enum ModelListItem {
+    /// "FAVORITES" or "ALL MODELS".
+    Header(&'static str),
+    /// A model row.
+    Row(ModelRow),
+}
+
+impl ModelListItem {
+    /// The height of the item in the list.
+    pub const fn height(&self) -> f32 {
+        match self {
+            Self::Header(_) => MODEL_HEADER_H,
+            Self::Row(_) => MODEL_ROW_H,
+        }
+    }
+}
+
+fn is_favorite(favorites: &[String], model: &PiModel) -> bool {
+    favorites.contains(&model_key(&model.provider, &model.id))
+}
+
+/// The row of `model`.
+pub fn model_row(model: &PiModel, favorites: &[String], active: Option<&PiModel>) -> ModelRow {
+    let mut meta = vec![model.provider.clone()];
+    meta.extend(model.context_label());
+    if model.reasoning {
+        meta.push("reasoning".to_owned());
+    }
+    ModelRow {
+        name: model.label(),
+        meta: meta.join(" · "),
+        letter: (model.provider.chars().next())
+            .map(|c| c.to_uppercase().collect())
+            .unwrap_or_default(),
+        model: model.clone(),
+        favorite: is_favorite(favorites, model),
+        active: active.is_some_and(|a| a.provider == model.provider && a.id == model.id),
+    }
+}
+
+/// The chips of the model popover: "Favorites" first, then one chip for each provider in
+/// alphabetical order.
+pub fn model_chips(models: &[PiModel], favorites: &[String]) -> Vec<ModelChip> {
+    let mut providers: std::collections::BTreeMap<&str, usize> = Default::default();
+    for model in models {
+        *providers.entry(model.provider.as_str()).or_default() += 1;
+    }
+    let favorite_count = models
+        .iter()
+        .filter(|model| favorites.contains(&model_key(&model.provider, &model.id)))
+        .count();
+    let mut chips = vec![ModelChip {
+        label: "Favorites".to_owned(),
+        count: favorite_count,
+        filter: ChipFilter::Favorites,
+    }];
+    chips.extend(providers.into_iter().map(|(provider, count)| ModelChip {
+        label: provider.to_owned(),
+        count,
+        filter: ChipFilter::Provider(provider.to_owned()),
+    }));
+    chips
+}
+
+/// The items of the model list for `query` and `chip`. Each word of `query` must be in the
+/// name, the ID, or the provider (upper and lower case are the same). When a favorite shows,
+/// the favorites come first under "FAVORITES", and the other models under "ALL MODELS".
+pub fn model_list(
     models: &[PiModel],
     favorites: &[String],
     active: Option<&PiModel>,
     query: &str,
-) -> Vec<ModelRow> {
+    chip: Option<&ChipFilter>,
+) -> Vec<ModelListItem> {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    let mut rows: Vec<ModelRow> = models
+    let rows: Vec<ModelRow> = models
         .iter()
-        .map(|model| ModelRow {
-            label: format!("{} / {}", model.provider, model.id),
-            model: model.clone(),
-            favorite: favorites.contains(&model_key(&model.provider, &model.id)),
-            active: active.is_some_and(|a| a.provider == model.provider && a.id == model.id),
+        .filter(|model| match chip {
+            None => true,
+            Some(ChipFilter::Favorites) => is_favorite(favorites, model),
+            Some(ChipFilter::Provider(provider)) => model.provider == *provider,
         })
-        .filter(|row| {
-            let label = row.label.to_lowercase();
-            words.iter().all(|word| label.contains(word.as_str()))
+        .filter(|model| {
+            let text =
+                format!("{}\n{}\n{}", model.label(), model.id, model.provider).to_lowercase();
+            words.iter().all(|word| text.contains(word.as_str()))
         })
+        .map(|model| model_row(model, favorites, active))
         .collect();
-    rows.sort_by_key(|row| !row.favorite);
-    rows
+    let (favorite, other): (Vec<ModelRow>, Vec<ModelRow>) =
+        rows.into_iter().partition(|row| row.favorite);
+    if favorite.is_empty() {
+        return other.into_iter().map(ModelListItem::Row).collect();
+    }
+    let mut items = vec![ModelListItem::Header("FAVORITES")];
+    items.extend(favorite.into_iter().map(ModelListItem::Row));
+    if !other.is_empty() {
+        items.push(ModelListItem::Header("ALL MODELS"));
+        items.extend(other.into_iter().map(ModelListItem::Row));
+    }
+    items
+}
+
+/// The rows of `items`, without the headers.
+pub fn list_rows(items: Vec<ModelListItem>) -> Vec<ModelRow> {
+    items
+        .into_iter()
+        .filter_map(|item| match item {
+            ModelListItem::Row(row) => Some(row),
+            ModelListItem::Header(_) => None,
+        })
+        .collect()
+}
+
+/// The top of the row at index `row` (headers not counted) in the content of `items`, and the
+/// height of the content.
+pub fn model_row_top(items: &[ModelListItem], row: usize) -> (f32, f32) {
+    let mut y = 0.0;
+    let mut top = 0.0;
+    let mut seen = 0;
+    for item in items {
+        if matches!(item, ModelListItem::Row(_)) {
+            if seen == row {
+                top = y;
+            }
+            seen += 1;
+        }
+        y += item.height();
+    }
+    (top, y)
+}
+
+/// The note of an empty model list.
+pub fn model_list_note(
+    running: bool,
+    models: &[PiModel],
+    favorites: &[String],
+    chip: Option<&ChipFilter>,
+) -> &'static str {
+    if !running {
+        "Pi does not run yet."
+    } else if models.is_empty() {
+        "Pi reports no models."
+    } else if chip == Some(&ChipFilter::Favorites)
+        && !models.iter().any(|m| is_favorite(favorites, m))
+    {
+        "No favorite models. Click a star to add one."
+    } else {
+        "No model matches."
+    }
+}
+
+/// The text of the footer row of the model popover.
+pub fn model_count_label(rows: usize) -> String {
+    if rows == 1 {
+        "1 model".to_owned()
+    } else {
+        format!("{rows} models")
+    }
+}
+
+/// The label of a thinking level as pi names it ("low" gives "Low").
+pub fn thinking_label(level: &str) -> String {
+    ThinkingLevel::ALL
+        .iter()
+        .find(|l| l.wire() == Some(level))
+        .map_or_else(
+            || {
+                let mut chars = level.chars();
+                chars.next().map_or_else(String::new, |first| {
+                    first.to_uppercase().chain(chars).collect()
+                })
+            },
+            |l| l.label().to_owned(),
+        )
+}
+
+/// The rows of the thinking level list: the levels that pi reports, else the levels of
+/// [`ThinkingLevel::ALL`] without "Model default".
+pub fn thinking_rows(reported: &[String]) -> Vec<String> {
+    if !reported.is_empty() {
+        return reported.to_vec();
+    }
+    ThinkingLevel::ALL
+        .iter()
+        .filter_map(|level| level.wire().map(str::to_owned))
+        .collect()
 }
 
 /// Kind of a mention row.
@@ -542,8 +743,28 @@ pub struct ChatState {
     pub model_open: bool,
     /// The query field of the model picker.
     pub model_query: TextField,
-    /// Selected row of the model picker.
+    /// Selected row of the model picker: an index into the rows, without the headers.
     pub model_selected: usize,
+    /// The active chip of the model popover.
+    pub model_chip: Option<ChipFilter>,
+    /// Scroll offset of the model list.
+    pub model_scroll: f32,
+    /// Largest scroll offset of the model list.
+    pub model_max_scroll: f32,
+    /// Scroll offset of the chip row.
+    pub chip_scroll: f32,
+    /// Largest scroll offset of the chip row.
+    pub chip_max_scroll: f32,
+    /// Last drawn model popover.
+    pub model_rect: Option<Rect>,
+    /// Last drawn model list area.
+    pub model_list_rect: Rect,
+    /// Last drawn chip row.
+    pub chip_rect: Rect,
+    /// The thinking level list is open.
+    pub thinking_open: bool,
+    /// The thinking level of the configuration file, for the button before pi reports a level.
+    pub settings_thinking: ThinkingLevel,
     /// The favorite models of the configuration file, as "provider/model".
     pub favorites: Vec<String>,
     /// The model of the configuration file, for the button before pi reports its model.
@@ -582,6 +803,16 @@ impl Default for ChatState {
             model_open: false,
             model_query: TextField::default(),
             model_selected: 0,
+            model_chip: None,
+            model_scroll: 0.0,
+            model_max_scroll: 0.0,
+            chip_scroll: 0.0,
+            chip_max_scroll: 0.0,
+            model_rect: None,
+            model_list_rect: Rect::default(),
+            chip_rect: Rect::default(),
+            thinking_open: false,
+            settings_thinking: ThinkingLevel::default(),
             favorites: Vec::new(),
             settings_model: None,
             pending_model: None,
@@ -611,6 +842,7 @@ impl ChatState {
         self.folder = None;
         self.mention = None;
         self.model_open = false;
+        self.thinking_open = false;
         self.pending_model = None;
         self.scroll = 0.0;
         self.max_scroll = 0.0;
@@ -647,13 +879,105 @@ impl ChatState {
         }
     }
 
-    /// The rows of the model picker for its query.
-    pub fn model_rows(&self) -> Vec<ModelRow> {
+    /// The items of the model list for the query and the active chip.
+    pub fn model_items(&self) -> Vec<ModelListItem> {
         let Some(chat) = &self.chat else {
             return Vec::new();
         };
         let query = self.model_query.text();
-        chat.read(|s| model_rows(s.models(), &self.favorites, s.model(), query))
+        let chip = self.model_chip.as_ref();
+        chat.read(|s| model_list(s.models(), &self.favorites, s.model(), query, chip))
+    }
+
+    /// The model rows of the model list, without the headers.
+    pub fn model_rows(&self) -> Vec<ModelRow> {
+        list_rows(self.model_items())
+    }
+
+    /// The chips of the model popover.
+    pub fn model_chips(&self) -> Vec<ModelChip> {
+        let Some(chat) = &self.chat else {
+            return model_chips(&[], &self.favorites);
+        };
+        chat.read(|s| model_chips(s.models(), &self.favorites))
+    }
+
+    /// Pi runs and can answer.
+    pub fn pi_runs(&self) -> bool {
+        (self.chat.as_ref())
+            .is_some_and(|chat| chat.read(|s| matches!(s.status(), Status::Idle | Status::Running)))
+    }
+
+    /// The note of the model list when it has no row.
+    pub fn model_note(&self) -> &'static str {
+        let running = self.pi_runs();
+        let chip = self.model_chip.as_ref();
+        match &self.chat {
+            Some(chat) => {
+                chat.read(|s| model_list_note(running, s.models(), &self.favorites, chip))
+            }
+            None => model_list_note(false, &[], &self.favorites, chip),
+        }
+    }
+
+    /// Selects the first row and scrolls the list to the top.
+    pub fn reset_model_selection(&mut self) {
+        self.model_selected = 0;
+        self.model_scroll = 0.0;
+    }
+
+    /// Scrolls the model list so that the selected row shows.
+    fn scroll_to_selected(&mut self) {
+        let view_h = self.model_list_rect.h;
+        if view_h <= 0.0 {
+            return;
+        }
+        let items = self.model_items();
+        let (top, content_h) = model_row_top(&items, self.model_selected);
+        let max = (content_h - view_h).max(0.0);
+        // The first row shows its group header too.
+        let top = if self.model_selected == 0 { 0.0 } else { top };
+        if top < self.model_scroll {
+            self.model_scroll = top;
+        } else if top + MODEL_ROW_H > self.model_scroll + view_h {
+            self.model_scroll = top + MODEL_ROW_H - view_h;
+        }
+        self.model_scroll = self.model_scroll.clamp(0.0, max);
+    }
+
+    /// The thinking level that pi reports, as pi names it, else the level of the configuration
+    /// file. `None` for "Model default".
+    pub fn thinking_level(&self) -> Option<String> {
+        let reported = (self.chat.as_ref())
+            .and_then(|chat| chat.read(|s| s.thinking_level().map(str::to_owned)));
+        reported.or_else(|| self.settings_thinking.wire().map(str::to_owned))
+    }
+
+    /// The label of the thinking level button, without "▾".
+    pub fn thinking_button_label(&self) -> String {
+        let reported = (self.chat.as_ref())
+            .and_then(|chat| chat.read(|s| s.thinking_level().map(str::to_owned)));
+        match reported {
+            Some(level) => thinking_label(&level),
+            None => self.settings_thinking.label().to_owned(),
+        }
+    }
+
+    /// The rows of the thinking level list, as pi names the levels.
+    pub fn thinking_rows(&self) -> Vec<String> {
+        let reported = (self.chat.as_ref())
+            .map(|chat| chat.read(|s| s.thinking_levels().to_vec()))
+            .unwrap_or_default();
+        thinking_rows(&reported)
+    }
+
+    /// Closes the access mode popover, the model popover, the thinking level list, and the
+    /// mention list.
+    pub fn close_popovers(&mut self) {
+        self.access_open = false;
+        self.model_open = false;
+        self.thinking_open = false;
+        self.mention = None;
     }
 
     /// Reads the access mode, the favorite models, and the model from `settings`.
@@ -661,6 +985,7 @@ impl ChatState {
         self.access_mode = settings.access_mode;
         self.favorites = settings.favorite_models.clone();
         self.settings_model = settings.model.clone();
+        self.settings_thinking = settings.thinking_level;
         self.access_loaded = true;
     }
 
@@ -892,12 +1217,14 @@ impl App {
     /// Opens or closes the model picker. Opening asks pi for its models again.
     pub(in crate::app) fn chat_toggle_model_picker(&mut self) {
         let chat = &mut self.tools.chat;
-        chat.model_open = !chat.model_open;
-        chat.access_open = false;
-        chat.mention = None;
-        if chat.model_open {
+        let open = !chat.model_open;
+        chat.close_popovers();
+        chat.model_open = open;
+        if open {
             chat.model_query.set_text("");
-            chat.model_selected = 0;
+            chat.model_chip = None;
+            chat.reset_model_selection();
+            chat.chip_scroll = 0.0;
             if let Some(pi) = &chat.chat {
                 pi.refresh_models();
             }
@@ -905,6 +1232,15 @@ impl App {
         } else {
             self.set_focus(Focus::Tool(ToolFocus::ChatComposer));
         }
+        self.request_redraw();
+    }
+
+    /// Opens or closes the thinking level list.
+    pub(in crate::app) fn chat_toggle_thinking(&mut self) {
+        let chat = &mut self.tools.chat;
+        let open = !chat.thinking_open;
+        chat.close_popovers();
+        chat.thinking_open = open;
         self.request_redraw();
     }
 
@@ -921,6 +1257,58 @@ impl App {
             chat.set_model(model);
         }
         self.set_focus(Focus::Tool(ToolFocus::ChatComposer));
+        self.request_redraw();
+    }
+
+    /// Adds `model` to the favorite models or removes it, and saves `favorite_models` at once.
+    pub(in crate::app) fn chat_toggle_favorite(&mut self, model: &PiModel) {
+        let old = self.tools.chat.favorites.clone();
+        let mut settings = PiChatSettings {
+            favorite_models: old.clone(),
+            ..PiChatSettings::default()
+        };
+        settings.toggle_favorite(&model.provider, &model.id);
+        self.tools.chat.favorites = settings.favorite_models.clone();
+        if let Some(path) = self.chat_settings_file() {
+            let value = serde_json::json!(settings.favorite_models);
+            if let Err(error) = save_settings_fields(&path, &[("favorite_models", value)]) {
+                self.tools.chat.favorites = old;
+                self.flash(format!("Agent: could not save {}: {error}", path.display()));
+            }
+        }
+        self.request_redraw();
+    }
+
+    /// Selects the thinking level `level` (as pi names it): tells pi at once and saves it for
+    /// the next start of pi.
+    pub(in crate::app) fn chat_set_thinking(&mut self, level: String) {
+        self.tools.chat.thinking_open = false;
+        // Only a level that the configuration file can read is saved. Another value would make
+        // the whole file unreadable.
+        if let Ok(parsed) = serde_json::from_value::<ThinkingLevel>(serde_json::json!(level)) {
+            self.tools.chat.settings_thinking = parsed;
+            if let Some(path) = self.chat_settings_file()
+                && let Err(error) =
+                    save_settings_fields(&path, &[("thinking_level", serde_json::json!(level))])
+            {
+                self.flash(format!("Agent: could not save {}: {error}", path.display()));
+            }
+        }
+        if let Some(chat) = &self.tools.chat.chat {
+            chat.set_thinking_level(level);
+        }
+        self.request_redraw();
+    }
+
+    /// Makes `chip` the active chip, or no chip when it is active.
+    pub(in crate::app) fn chat_toggle_chip(&mut self, chip: ChipFilter) {
+        let chat = &mut self.tools.chat;
+        chat.model_chip = if chat.model_chip.as_ref() == Some(&chip) {
+            None
+        } else {
+            Some(chip)
+        };
+        chat.reset_model_selection();
         self.request_redraw();
     }
 
@@ -941,6 +1329,7 @@ impl App {
                     let s = self.tools.chat.model_selected.min(n - 1);
                     self.tools.chat.model_selected =
                         if down { (s + 1) % n } else { (s + n - 1) % n };
+                    self.tools.chat.scroll_to_selected();
                 }
                 self.request_redraw();
             }
@@ -987,6 +1376,7 @@ impl App {
         if self.chat_mention_folder().is_none() {
             return;
         }
+        self.tools.chat.close_popovers();
         self.tools.chat.mention = Some(MentionState {
             at,
             ..MentionState::default()
@@ -1099,6 +1489,8 @@ impl App {
                     self.tools.chat.access_open = false;
                 } else if self.tools.chat.model_open {
                     self.tools.chat.model_open = false;
+                } else if self.tools.chat.thinking_open {
+                    self.tools.chat.thinking_open = false;
                 } else if self
                     .tools
                     .chat
@@ -1163,9 +1555,19 @@ impl App {
         true
     }
 
-    /// Closes the mention list when the composer lost the focus, and the model picker when its
-    /// query field lost the focus.
+    /// Closes the mention list when the composer lost the focus, the model picker when its
+    /// query field lost the focus, and the thinking level list when the chat panel lost the
+    /// focus.
     pub(in crate::app) fn chat_tick(&mut self) {
+        if self.tools.chat.thinking_open
+            && !matches!(
+                self.focus,
+                Focus::Tool(ToolFocus::ChatComposer | ToolFocus::ChatModelQuery)
+            )
+        {
+            self.tools.chat.thinking_open = false;
+            self.request_redraw();
+        }
         if self.tools.chat.mention.is_some() && self.focus != Focus::Tool(ToolFocus::ChatComposer) {
             self.tools.chat.mention = None;
             self.request_redraw();
@@ -1187,9 +1589,17 @@ impl App {
         if !matches!(hit, ToolHit::ChatAccess | ToolHit::ChatAccessRow(_)) {
             self.tools.chat.access_open = false;
         }
+        if !matches!(hit, ToolHit::ChatThinking | ToolHit::ChatThinkingRow(_)) {
+            self.tools.chat.thinking_open = false;
+        }
         if !matches!(
             hit,
-            ToolHit::ChatModel | ToolHit::ChatModelRow(_) | ToolHit::ChatModelQuery
+            ToolHit::ChatModel
+                | ToolHit::ChatModelRow(_)
+                | ToolHit::ChatModelQuery
+                | ToolHit::ChatModelStar(_)
+                | ToolHit::ChatModelChip(_)
+                | ToolHit::ChatModelPopover
         ) {
             self.tools.chat.model_open = false;
         }
@@ -1198,13 +1608,38 @@ impl App {
             ToolHit::ChatNew => self.chat_new(),
             ToolHit::ChatStop => self.chat_stop(),
             ToolHit::ChatRestart => self.chat_restart(),
-            ToolHit::ChatAccess => self.tools.chat.access_open = !self.tools.chat.access_open,
+            ToolHit::ChatAccess => {
+                let open = !self.tools.chat.access_open;
+                self.tools.chat.close_popovers();
+                self.tools.chat.access_open = open;
+            }
+            ToolHit::ChatThinking => self.chat_toggle_thinking(),
+            ToolHit::ChatThinkingRow(ix) => {
+                if let Some(level) = self.tools.chat.thinking_rows().into_iter().nth(ix) {
+                    self.chat_set_thinking(level);
+                }
+            }
             ToolHit::ChatModel => return self.chat_toggle_model_picker(),
             ToolHit::ChatModelRow(ix) => {
                 if let Some(row) = self.tools.chat.model_rows().into_iter().nth(ix) {
                     self.chat_set_model(row.model);
                 }
                 return;
+            }
+            ToolHit::ChatModelStar(ix) => {
+                if let Some(row) = self.tools.chat.model_rows().into_iter().nth(ix) {
+                    self.chat_toggle_favorite(&row.model);
+                }
+                return self.set_focus(Focus::Tool(ToolFocus::ChatModelQuery));
+            }
+            ToolHit::ChatModelChip(ix) => {
+                if let Some(chip) = self.tools.chat.model_chips().into_iter().nth(ix) {
+                    self.chat_toggle_chip(chip.filter);
+                }
+                return self.set_focus(Focus::Tool(ToolFocus::ChatModelQuery));
+            }
+            ToolHit::ChatModelPopover => {
+                return self.set_focus(Focus::Tool(ToolFocus::ChatModelQuery));
             }
             ToolHit::ChatModelQuery => {
                 self.set_focus(Focus::Tool(ToolFocus::ChatModelQuery));
@@ -1272,6 +1707,220 @@ mod tests {
                 folder.join("docs/my notes.md"),
             ],
         )
+    }
+
+    fn model(provider: &str, id: &str, name: Option<&str>) -> PiModel {
+        PiModel {
+            id: id.to_owned(),
+            name: name.map(str::to_owned),
+            provider: provider.to_owned(),
+            context_window: None,
+            reasoning: false,
+        }
+    }
+
+    fn models() -> Vec<PiModel> {
+        vec![
+            model("openai", "gpt-5", Some("GPT-5")),
+            model("anthropic", "claude-opus-5-5", Some("Claude Opus 5.5")),
+            model("anthropic", "claude-haiku-4", None),
+            model("google", "gemini-3-pro", Some("Gemini 3 Pro")),
+        ]
+    }
+
+    /// The items as text: "# HEADER" or the model key.
+    fn shown(items: &[ModelListItem]) -> Vec<String> {
+        items
+            .iter()
+            .map(|item| match item {
+                ModelListItem::Header(title) => format!("# {title}"),
+                ModelListItem::Row(row) => model_key(&row.model.provider, &row.model.id),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn chat_model_list_filters() {
+        let models = models();
+        let none: Vec<String> = Vec::new();
+        let anthropic = ChipFilter::Provider("anthropic".to_owned());
+        // No favorite: no headers, in the order of pi.
+        assert_eq!(
+            shown(&model_list(&models, &none, None, "", None)),
+            [
+                "openai/gpt-5",
+                "anthropic/claude-opus-5-5",
+                "anthropic/claude-haiku-4",
+                "google/gemini-3-pro"
+            ]
+        );
+        // A word of the name, of the ID, and of the provider. Upper case is the same.
+        assert_eq!(
+            shown(&model_list(&models, &none, None, "OPUS 5.5", None)),
+            ["anthropic/claude-opus-5-5"]
+        );
+        assert_eq!(
+            shown(&model_list(&models, &none, None, "haiku-4", None)),
+            ["anthropic/claude-haiku-4"]
+        );
+        assert_eq!(
+            shown(&model_list(&models, &none, None, "Google", None)),
+            ["google/gemini-3-pro"]
+        );
+        assert!(model_list(&models, &none, None, "gpt claude", None).is_empty());
+        // A provider chip, and a chip with a query.
+        assert_eq!(
+            shown(&model_list(&models, &none, None, "", Some(&anthropic))),
+            ["anthropic/claude-opus-5-5", "anthropic/claude-haiku-4"]
+        );
+        assert_eq!(
+            shown(&model_list(&models, &none, None, "haiku", Some(&anthropic))),
+            ["anthropic/claude-haiku-4"]
+        );
+        assert!(model_list(&models, &none, None, "gpt", Some(&anthropic)).is_empty());
+        // Favorites first under a header, each model one time, then "ALL MODELS".
+        let favorites = vec![
+            "google/gemini-3-pro".to_owned(),
+            "anthropic/claude-haiku-4".to_owned(),
+        ];
+        assert_eq!(
+            shown(&model_list(&models, &favorites, None, "", None)),
+            [
+                "# FAVORITES",
+                "anthropic/claude-haiku-4",
+                "google/gemini-3-pro",
+                "# ALL MODELS",
+                "openai/gpt-5",
+                "anthropic/claude-opus-5-5"
+            ]
+        );
+        assert_eq!(
+            shown(&model_list(
+                &models,
+                &favorites,
+                None,
+                "",
+                Some(&ChipFilter::Favorites)
+            )),
+            [
+                "# FAVORITES",
+                "anthropic/claude-haiku-4",
+                "google/gemini-3-pro"
+            ]
+        );
+        // The query hides the favorites: no headers.
+        assert_eq!(
+            shown(&model_list(&models, &favorites, None, "gpt", None)),
+            ["openai/gpt-5"]
+        );
+        // Rows skip the headers, and the top of a row counts the headers above it.
+        let items = model_list(&models, &favorites, None, "", None);
+        assert_eq!(list_rows(items.clone()).len(), 4);
+        assert_eq!(
+            model_row_top(&items, 0),
+            (MODEL_HEADER_H, 2.0 * MODEL_HEADER_H + 4.0 * MODEL_ROW_H)
+        );
+        assert_eq!(
+            model_row_top(&items, 2).0,
+            2.0 * MODEL_HEADER_H + 2.0 * MODEL_ROW_H
+        );
+    }
+
+    #[test]
+    fn chat_model_chips() {
+        let models = models();
+        let favorites = vec![
+            "openai/gpt-5".to_owned(),
+            // Pi does not report this model, so the count leaves it out.
+            "mistral/large".to_owned(),
+        ];
+        let chips: Vec<(String, ChipFilter)> = model_chips(&models, &favorites)
+            .into_iter()
+            .map(|chip| (chip.text(), chip.filter))
+            .collect();
+        assert_eq!(
+            chips,
+            [
+                ("Favorites 1".to_owned(), ChipFilter::Favorites),
+                (
+                    "anthropic 2".to_owned(),
+                    ChipFilter::Provider("anthropic".to_owned())
+                ),
+                (
+                    "google 1".to_owned(),
+                    ChipFilter::Provider("google".to_owned())
+                ),
+                (
+                    "openai 1".to_owned(),
+                    ChipFilter::Provider("openai".to_owned())
+                ),
+            ]
+        );
+        assert_eq!(model_chips(&[], &favorites)[0].text(), "Favorites 0");
+    }
+
+    #[test]
+    fn chat_model_row_text() {
+        let mut opus = model("anthropic", "claude-opus-5-5", Some("Claude Opus 5.5"));
+        opus.context_window = Some(200_000);
+        opus.reasoning = true;
+        let row = model_row(&opus, &[], Some(&opus));
+        assert_eq!(
+            (row.letter.as_str(), row.name.as_str(), row.meta.as_str()),
+            ("A", "Claude Opus 5.5", "anthropic · 200K · reasoning")
+        );
+        assert!(row.active && !row.favorite);
+        let mut big = model("google", "gemini-3-pro", None);
+        big.context_window = Some(1_000_000);
+        assert_eq!(model_row(&big, &[], None).meta, "google · 1M");
+        let plain = model_row(
+            &model("openai", "gpt-5", None),
+            &["openai/gpt-5".to_owned()],
+            Some(&opus),
+        );
+        assert_eq!(
+            (plain.name.as_str(), plain.meta.as_str()),
+            ("gpt-5", "openai")
+        );
+        assert!(plain.favorite && !plain.active);
+        assert_eq!(model_count_label(1), "1 model");
+        assert_eq!(model_count_label(92), "92 models");
+    }
+
+    #[test]
+    fn chat_model_list_empty() {
+        let models = models();
+        let none: Vec<String> = Vec::new();
+        assert_eq!(
+            model_list_note(false, &[], &none, None),
+            "Pi does not run yet."
+        );
+        assert_eq!(
+            model_list_note(true, &[], &none, None),
+            "Pi reports no models."
+        );
+        assert_eq!(
+            model_list_note(true, &models, &none, Some(&ChipFilter::Favorites)),
+            "No favorite models. Click a star to add one."
+        );
+        assert!(model_list(&models, &none, None, "", Some(&ChipFilter::Favorites)).is_empty());
+        assert_eq!(
+            model_list_note(true, &models, &none, None),
+            "No model matches."
+        );
+        assert!(model_list(&models, &none, None, "zzz", None).is_empty());
+    }
+
+    #[test]
+    fn chat_thinking_labels() {
+        assert_eq!(thinking_label("low"), "Low");
+        assert_eq!(thinking_label("xhigh"), "Extra high");
+        assert_eq!(thinking_label("ultra"), "Ultra");
+        assert_eq!(
+            thinking_rows(&[]),
+            ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+        );
+        assert_eq!(thinking_rows(&["off".to_owned()]), ["off"]);
     }
 
     #[test]

@@ -124,6 +124,8 @@ pub struct Hits {
     pub(crate) plugin_status: Vec<(Rect, usize)>,
     /// 状态栏路径中各段的可点击区域，以及段序号。
     pub(crate) crumbs: Vec<(Rect, usize)>,
+    /// 编辑区路径栏中各段的可点击区域，以及段序号。
+    pub(crate) editor_crumbs: Vec<(Rect, usize)>,
     /// 文件树工具栏各按钮的位置，绘制时填入，点击时使用。
     pub(crate) tree_tools: Vec<(Rect, TreeTool)>,
     /// 工具栏收起后「⋯」按钮的位置；所有按钮都放得下时为 `None`。
@@ -269,6 +271,7 @@ impl Hits {
             status,
             plugin_status,
             crumbs,
+            editor_crumbs,
             tree_tools,
             tree_more,
             tree_hovered,
@@ -352,6 +355,7 @@ impl Hits {
         status.clear();
         plugin_status.clear();
         crumbs.clear();
+        editor_crumbs.clear();
         tree_tools.clear();
         *tree_more = None;
         *tree_hovered = None;

@@ -3,7 +3,7 @@ title: Model picker, theme sets, OKLCH color boxes, and the breadcrumb bar
 type: spec
 sprint: "003"
 backlog: C-09, C-10, T-01, E-02, E-01
-status: approved
+status: verified
 created: 2026-12-23
 updated: 2026-12-23
 ---
@@ -53,7 +53,7 @@ The model list of the agent chat becomes a catalog: one popover above the compos
 Open and place the popover:
 
 1. B1. A click on the model button in the chat footer opens the model popover. A second click closes it. Escape in the search field closes it. A click outside the popover closes it. When the popover opens, the search field is empty and has the keyboard focus. Meru asks pi for its models again (`refresh_models`), as before.
-2. B2. The popover is above the composer, with the width of the composer. Its bottom edge is 6 pixels above the top edge of the composer. Its height is the height of its content, at most 480 pixels, and at most the room between the top of the chat panel plus 8 pixels and the composer. The popover does not change its place while the user types or scrolls.
+2. B2. The popover is above the composer, with the width of the composer. Its bottom edge is 6 pixels above the top edge of the composer. Its height is the height of its content for the full list (no query and no active chip), at most 480 pixels, and at most the room between the top of the chat panel plus 8 pixels and the composer. The popover does not change its place or its size while the user types, selects a chip, or scrolls.
 3. B3. The popover has these parts, from top to bottom: the search field, the chip row, the model list, and a footer row. The list has no provider rail.
 
 Search and chips:
@@ -316,13 +316,13 @@ Vecta:
 - The picker rewrite touches the same code as the sprint 002 picker. The existing test `chat_model_picker` changes with it. The real pi test R1 runs the picker against real pi again.
 - 452 more user themes make the start of Meru read 452 more files. Each file is about 2.5 KB. The implementation report gives the time of `Themes::load` for the folder, measured in the test `theme_sets_load_without_problems`. If it is more than 100 ms in a release build, the report says so, and the item goes to the parking lot.
 - The settings grids get about 260 dark and 210 light tiles. The grid draws only visible tiles. A theme search is a follow-up.
-- `maybe_color` now also passes lines with `h(`, for example `push(`. More lines get tokens for the scan. The scan runs only for visible lines, so the cost stays small. The existing swatch tests for speed still pass.
+- `maybe_color` now also passes lines with `h(`, for example `push(`. More lines get tokens for the scan. The scan runs only for visible lines, so the cost stays small. Before this sprint, `winc-editor` had no swatch tests, so no speed test exists for this change.
 - The picker works with 8-bit sRGB. A picker change on an `oklch(…)` code outside sRGB writes the gamut-mapped color. Opening the picker writes nothing (B40).
 - The move of the OKLCH code into `winc-editor` changes two crates in one step. The OKLCH tests move with the code and run in `winc-editor`.
 
 ### Testing and validation
 
-The tests use real files and the real programs. The color tests read real lines from `docs/themes-raw`. The theme tests read the real converter output. The chat tests run the real pi with a real model (R1). No test uses a mock, a fake provider, a fake process, or hand-written output of a real program. A test can build `PiModel` values as input for a pure function, as sprint 002 did. A test can write a small input file, for example a CSS file.
+The tests use real files and the real programs. The color tests read real lines from `docs/themes-raw`. The theme tests read the real converter output. The chat tests run the real pi with a real model (R1). The snapshot tests of the model popover (`chat_model_picker`, `chat_model_popover_layout`, `chat_model_chip_scroll`, `chat_model_list_wheel`, and `chat_model_favorite_star`) start the real pi and use the models that it reports. They send no prompt, so they cost no tokens. They need `pi` on the PATH of the login shell. No test uses a mock, a fake provider, a fake process, or hand-written output of a real program. A test can build `PiModel` values as input for a pure function, as sprint 002 did. A test can write a small input file, for example a CSS file.
 
 Commands, from the checks table of the program README and for the crates that this sprint changes:
 
@@ -359,7 +359,7 @@ Commands, from the checks table of the program README and for the crates that th
 | B32 | The converter output during the implementation lists "Fracta Green Lantern Dark" among the warnings. The implementation report gives the full warning list. |
 | B33, B34 | Converter run against a temporary folder that holds a file `my-theme.json`: `--install --dir <tmp>` copies 452 files and keeps `my-theme.json` unchanged. `--uninstall --dir <tmp>` leaves only `my-theme.json`. The test report gives the commands and their output. |
 | B35, B36 | Live check L1, steps 8 to 10. |
-| B37, B38 | Unit tests in `swatches.rs`: `oklch_boxes_in_real_files` reads line 30 of `docs/themes-raw/themesFracta.json` and line 78 of `docs/themes-raw/themesFracta.md` and finds the box with the right color, for example `#ff9940` for `oklch(77.46% 0.1577 57.87)`. `oklch_forms_and_rejects` covers the decimal form, the alpha forms, a percent chroma, a hue unit, upper case, `xoklch(`, a comma, `none`, and a code in a comment. A CSS case uses a document with the CSS language, as the existing swatch tests do. |
+| B37, B38 | Unit tests in `swatches.rs`: `oklch_boxes_in_real_files` reads the first line that holds `oklch(77.46% 0.1577 57.87)` in `docs/themes-raw/themesFracta.json` (line 23) and in `docs/themes-raw/themesFracta.md` (line 78) and finds the box with the right color, for example `#ff9940` for `oklch(77.46% 0.1577 57.87)`. `oklch_forms_and_rejects` covers the decimal form, the alpha forms, a percent chroma, a hue unit, upper case, `xoklch(`, a comma, `none`, and a code in a comment. A CSS case uses a real CSS file in a temporary folder. |
 | B39 | In `oklch_forms_and_rejects`: `oklch(70% 0.4 140)` (outside sRGB) gives the bytes of `to_srgb_mapped`. |
 | B40, B41, B43 | Test `color_picker_writes_oklch_forms` in `app/editor/color_picker.rs`: a real CSS file with `oklch(77.4% 0.15 57)` and `oklch(0.774 0.15 57 / 0.5)`. Opening the picker does not change the text. A hue change writes the same form. Close and one undo restore the text. Escape restores the text. |
 | B42 | In `color_picker_writes_oklch_forms`: four clicks on the format button give `HEX`, `RGB`, `HSL`, `OKLCH` in a cycle, and the code changes to each format. The tag rectangle is at least as wide as the measured text `OKLCH`. |
@@ -375,7 +375,7 @@ Commands, from the checks table of the program README and for the crates that th
 | B56 | Snapshot test `breadcrumb_split_panes`: after a split, only the front pane has the bar. |
 | B57 | The existing status bar tests pass. In `breadcrumb_bar_segments`, `hits.crumbs` still has the status bar segments. |
 | B58 | All chat tests pass. Real pi test R1 runs all its sprint 002 steps. |
-| B59 | The existing tests in `swatches.rs` and `color_picker.rs` pass without a change to their expected text. |
+| B59 | The existing test in `color_picker.rs` passes without a change to its expected text. `oklch_format_and_cycle` makes sure that `format_color` gives the same `HEX`, `RGB`, and `HSL` text as before. |
 | B60 | The existing theme tests pass. In `theme_sets_load_without_problems`, the built-in themes are first and unchanged. |
 | B61 | The Design commands in the checks table. |
 

@@ -837,49 +837,17 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
         } else {
             budget
         };
-        let names: Vec<&str> = crumbs.iter().map(|crumb| crumb.name.as_str()).collect();
-        let path = crumbs.first().is_some_and(|crumb| crumb.path.is_some());
-        let shown = crumbs::fit(frame, &names, path, size, max);
-        let used = crumbs::width(frame, &shown, size);
-
-        for (at, part) in shown.iter().enumerate() {
-            let (i, name) = (part.index, &part.name);
-            let crumb = i.map(|i| &crumbs[i]);
-            if at > 0 {
-                let arrow = (
-                    x + CRUMB_GAP / 2.0,
-                    icon_center_y(app, bar, app.fonts.ui_small),
-                );
-                icons::chevron(frame, arrow, 6.5, Direction::Right, p.text_dim, left);
-                x += CRUMB_GAP;
-            }
-
-            // 有路径的段可点击：悬停时铺按钮底色，其目录菜单打开时显示为按下状态。
-            if let Some(i) = i.filter(|_| crumb.is_some_and(|crumb| crumb.path.is_some())) {
-                let w = frame.measure(Font::ui(app.fonts.ui_small), name);
-                let pill = Rect::new(x - CRUMB_PAD, bar.y + 4.0, w + 2.0 * CRUMB_PAD, bar.h - 8.0);
-                let hovered = app.pointer.hover == Hover::Crumb(i);
-                draw_button(
-                    frame,
-                    p,
-                    pill,
-                    left,
-                    hovered,
-                    app.overlays.menu_button == Some(MenuButton::Crumb(i)),
-                );
-                if pill.x < left.right() {
-                    let visible = pill.w.min(left.right() - pill.x);
-                    hits.push((Rect::new(pill.x, pill.y, visible, pill.h), i));
-                }
-            }
-
-            let color = if i.is_some_and(|i| i + 1 == crumbs.len()) {
-                p.text
-            } else {
-                p.text_muted
-            };
-            x = ui_text_small(frame, app, x, bar, name, color, left);
-        }
+        let (end, used, crumb_hits) = draw_crumb_row(
+            app,
+            frame,
+            &crumbs,
+            (x, bar, left),
+            max,
+            Hover::Crumb,
+            MenuButton::Crumb,
+        );
+        x = end;
+        hits = crumb_hits;
 
         // 配置文件中光标所在的键路径：接在文件名之后，颜色较淡，放不下时从中间截短，余下的
         // 宽度不超过 `MIN_TEXT` 时不显示。
@@ -924,6 +892,68 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
         app.hits.plugin_status = plugin_hits;
         app.refresh_plugin_shown();
     }
+}
+
+/// 在 `row` 中从 `x` 起绘制路径各段 `crumbs`，排进 `max` 宽以内，段外的部分裁剪到 `clip`。
+///
+/// 状态栏和编辑区路径栏共用：有路径的段悬停时铺按钮底色（`hover`），其菜单打开时显示为按下
+/// 状态（`button`）。返回（文字之后的横坐标，各段的总宽度，各段的可点击区域）。
+pub(in crate::view) fn draw_crumb_row(
+    app: &App,
+    frame: &mut Frame<'_>,
+    crumbs: &[crate::app::Crumb],
+    (mut x, row, clip): (f32, Rect, Rect),
+    max: f32,
+    hover: fn(usize) -> Hover,
+    button: fn(usize) -> MenuButton,
+) -> (f32, f32, Vec<(Rect, usize)>) {
+    let p = &*app.palette;
+    let size = app.fonts.ui_small;
+    let mut hits = Vec::new();
+    let names: Vec<&str> = crumbs.iter().map(|crumb| crumb.name.as_str()).collect();
+    let path = crumbs.first().is_some_and(|crumb| crumb.path.is_some());
+    let shown = crumbs::fit(frame, &names, path, size, max);
+    let used = crumbs::width(frame, &shown, size);
+
+    for (at, part) in shown.iter().enumerate() {
+        let (i, name) = (part.index, &part.name);
+        let crumb = i.map(|i| &crumbs[i]);
+        if at > 0 {
+            let arrow = (
+                x + CRUMB_GAP / 2.0,
+                icon_center_y(app, row, app.fonts.ui_small),
+            );
+            icons::chevron(frame, arrow, 6.5, Direction::Right, p.text_dim, clip);
+            x += CRUMB_GAP;
+        }
+
+        // 有路径的段可点击：悬停时铺按钮底色，其目录菜单打开时显示为按下状态。
+        if let Some(i) = i.filter(|_| crumb.is_some_and(|crumb| crumb.path.is_some())) {
+            let w = frame.measure(Font::ui(app.fonts.ui_small), name);
+            let pill = Rect::new(x - CRUMB_PAD, row.y + 4.0, w + 2.0 * CRUMB_PAD, row.h - 8.0);
+            let hovered = app.pointer.hover == hover(i);
+            draw_button(
+                frame,
+                p,
+                pill,
+                clip,
+                hovered,
+                app.overlays.menu_button == Some(button(i)),
+            );
+            if pill.x < clip.right() {
+                let visible = pill.w.min(clip.right() - pill.x);
+                hits.push((Rect::new(pill.x, pill.y, visible, pill.h), i));
+            }
+        }
+
+        let color = if i.is_some_and(|i| i + 1 == crumbs.len()) {
+            p.text
+        } else {
+            p.text_muted
+        };
+        x = ui_text_small(frame, app, x, row, name, color, clip);
+    }
+    (x, used, hits)
 }
 
 /// 在状态栏所在的一行绘制 Vim 模式的命令行或查找：开头是 `:`、`/` 或 `?`，其后是输入框。

@@ -74,7 +74,7 @@ pub(crate) fn base(app: &App) -> [(Rect, Color); 3] {
     let (l, p) = (&app.layout, &*app.palette);
     let content = app.panes.card.unwrap_or_else(|| {
         let editor = l.editor;
-        let h = l.plugin_toolbar.h;
+        let h = l.plugin_toolbar.h + l.breadcrumbs.h;
         Rect::new(editor.x, editor.y - h, editor.w, editor.h + h)
     });
     [
@@ -106,6 +106,7 @@ fn draw_pane(app: &mut App, frame: &mut Frame<'_>, front: bool) {
     draw_top_bar(app, frame);
     if front {
         design::draw_mode_switch(app, frame);
+        editor::breadcrumbs::draw_breadcrumbs(app, frame);
     }
     if front && app.design.mode == crate::app::design::AppMode::Design {
         design::draw(app, frame);

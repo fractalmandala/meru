@@ -121,6 +121,7 @@ impl App {
         client.extend(self.hits.terminal_groups.iter().flatten().map(|(r, _)| *r));
         client.extend(self.hits.merge.iter().map(|(r, _)| *r));
         client.extend(self.hits.crumbs.iter().map(|(r, _)| *r));
+        client.extend(self.hits.editor_crumbs.iter().map(|(r, _)| *r));
         client.extend(self.hits.status.iter().map(|(r, _)| *r));
         client.extend(self.hits.notices.iter().map(|hit| hit.card));
         client.extend(
@@ -367,6 +368,7 @@ impl App {
                 _ => Hover::None,
             },
             Target::Crumb(index) => Hover::Crumb(index),
+            Target::EditorCrumb(index) => Hover::EditorCrumb(index),
             Target::Status(item) => Hover::Status(item),
             Target::StatusMessage => Hover::StatusMessage,
             Target::Tree(row) => row.map_or(Hover::None, Hover::TreeRow),
@@ -642,6 +644,10 @@ impl App {
         }
         if let Some((bar, index)) = self.plugin_button_at(x, y) {
             return Target::PluginButton(bar, index);
+        }
+        // 路径栏在编辑区文字之上：先于文字判断，`⌘` 加单击同样打开菜单。
+        if let Some(index) = hit(&self.hits.editor_crumbs, x, y) {
+            return Target::EditorCrumb(index);
         }
         if let Some(d_hit) = (y < TOP_BAR_END)
             .then(|| hit(&self.hits.design, x, y))
@@ -1302,6 +1308,8 @@ pub(super) enum Target {
     LspTip(usize),
     /// 状态栏路径中的一段，参数为段号（从 0 起）。
     Crumb(usize),
+    /// 编辑区路径栏中的一段，参数为段号（从 0 起）。
+    EditorCrumb(usize),
     /// 状态栏右侧的一项。
     Status(crate::app::StatusItem),
     /// 状态栏中被截短的消息：悬停时提示全文，点击时不做任何操作。

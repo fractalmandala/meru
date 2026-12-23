@@ -16,6 +16,7 @@ mod editing;
 pub mod git;
 pub mod hex;
 mod navigation;
+pub mod oklch;
 pub mod panes;
 pub mod proxy;
 mod tools;
@@ -34,7 +35,7 @@ pub use document::encoding::Encoding;
 pub use document::large::LargeText;
 pub use document::lsp::Inlay;
 pub use document::progress::ReadProgress;
-pub use document::swatches::{ColorFormat, SWATCH_CELLS, format_color};
+pub use document::swatches::{ColorFormat, OklchForm, SWATCH_CELLS, format_color};
 pub use document::{
     ByteEdit, COPY_LIMIT, DiskChange, Document, DocumentId, EDIT_LIMIT, LARGE_FILE,
     LanguageDefaults, OpenError, PictureState, PreviewKind, PreviewMode, Reading, TableState,

@@ -366,3 +366,73 @@ impl Themes {
         id.and_then(|id| self.index_of(dark, id)).unwrap_or(0)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hex(color: Color) -> String {
+        let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+        format!(
+            "#{:02x}{:02x}{:02x}",
+            byte(color.r),
+            byte(color.g),
+            byte(color.b)
+        )
+    }
+
+    /// Loads the real converter output in `assets/themes` and compares it with the raw sets.
+    #[test]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the test reads files of this repository"
+    )]
+    fn theme_sets_load_without_problems() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let started = std::time::Instant::now();
+        let (themes, problems) = Themes::load(Some(&root.join("assets/themes")));
+        let elapsed = started.elapsed();
+        eprintln!("Themes::load read the theme sets in {elapsed:?}");
+        assert!(problems.is_empty(), "{problems:#?}");
+
+        // The built-in themes come first and do not change.
+        let built_in = Themes::built_in();
+        for dark in [false, true] {
+            let first = &themes.list(dark)[..built_in.list(dark).len()];
+            assert_eq!(first, built_in.list(dark));
+        }
+        let user: Vec<&ThemeEntry> = [false, true]
+            .into_iter()
+            .flat_map(|dark| themes.list(dark).iter().filter(|t| t.path().is_some()))
+            .collect();
+        assert_eq!(user.len(), 452);
+
+        let sets = [
+            ("themesBase16.json", "Base16 ", "base00"),
+            ("themesFracta.json", "Fracta ", "bg"),
+            ("themesVecta.json", "Vecta ", "bg"),
+        ];
+        let mut seen = 0;
+        for (file, prefix, card) in sets {
+            let text = fs::read_to_string(root.join("docs/themes-raw").join(file)).unwrap();
+            let raw: serde_json::Value = serde_json::from_str(&text).unwrap();
+            for theme in raw["themes"].as_array().unwrap() {
+                let id = theme["id"].as_str().unwrap().replace("theme-", "vecta-");
+                let dark = theme["mode"] == "dark";
+                let entry = themes.list(dark).iter().find(|t| t.id == id);
+                let entry = entry.unwrap_or_else(|| panic!("{id} is in the dark={dark} list"));
+                let name = format!("{prefix}{}", theme["name"].as_str().unwrap());
+                assert_eq!(entry.name(), name);
+                assert_eq!(entry.tokens.dark, dark, "{id}");
+                let card_hex = (theme["colors"].as_array().unwrap().iter())
+                    .find(|c| c["name"] == card)
+                    .and_then(|c| c["hex"].as_str())
+                    .unwrap()
+                    .to_lowercase();
+                assert_eq!(hex(entry.tokens.card), card_hex, "{id}");
+                seen += 1;
+            }
+        }
+        assert_eq!(seen, 452);
+    }
+}

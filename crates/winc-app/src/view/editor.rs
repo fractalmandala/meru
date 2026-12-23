@@ -3,6 +3,7 @@
 //! 此外还负责图片与 SVG 的预览、无法显示文本时的说明页，以及没有打开文件时的欢迎页。
 
 mod area;
+pub(in crate::view) mod breadcrumbs;
 mod caret;
 pub(in crate::view) mod color_picker;
 mod glyphs;

@@ -1,4 +1,4 @@
-//! 状态栏的路径：每一段都可以点击，点击后列出该目录的内容，子目录可逐级展开。
+//! 状态栏和编辑区路径栏的路径：每一段都可以点击，点击后列出该目录的内容，子目录可逐级展开。
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -83,6 +83,25 @@ fn folder_icon(name: &str, is_dir: bool) -> Option<Snapshot> {
     })
 }
 
+/// 显示路径的两处：状态栏，以及编辑区标签栏下方的路径栏。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CrumbBar {
+    /// 状态栏左侧的路径。
+    Status,
+    /// 编辑区标签栏下方的路径栏。
+    Editor,
+}
+
+impl CrumbBar {
+    /// 第 `index` 段的菜单按钮。
+    pub(crate) fn button(self, index: usize) -> MenuButton {
+        match self {
+            Self::Status => MenuButton::Crumb(index),
+            Self::Editor => MenuButton::EditorCrumb(index),
+        }
+    }
+}
+
 /// 状态栏路径中的一段。
 pub struct Crumb {
     /// 这一段显示的名称。
@@ -162,6 +181,7 @@ pub fn folder_entries(dir: &Path, current: &Path) -> Vec<FolderEntry> {
 /// 等目录读好后要弹出的系统目录菜单：点的是路径的第几段、它的目录、当前文件和弹出的位置。
 #[cfg(target_os = "macos")]
 pub(in crate::app) struct PendingMenu {
+    bar: CrumbBar,
     index: usize,
     dir: PathBuf,
     current: PathBuf,
@@ -256,12 +276,36 @@ pub(in crate::app) fn macos_folder_items(
 
 impl App {
     /// 返回状态栏路径所对应的文件。差异标签优先使用右侧文件，其次使用左侧文件。
-    fn crumb_path(&self) -> Option<&Path> {
+    pub(in crate::app) fn crumb_path(&self) -> Option<&Path> {
         let doc = self.editor.active()?;
         doc.path.as_deref().or_else(|| {
             let diff = doc.diff.as_deref()?;
             diff.new.path.as_deref().or(diff.old.path.as_deref())
         })
+    }
+
+    /// 编辑区是否显示路径栏：代码模式下，当前标签不是终端，且有文件路径（见 [`Self::crumb_path`]）。
+    pub(crate) fn shows_breadcrumbs(&self) -> bool {
+        self.design.mode == crate::app::design::AppMode::Code
+            && !self.showing_background_pane()
+            && self.editor.active().is_some_and(|doc| !doc.terminal)
+            && self.crumb_path().is_some()
+    }
+
+    /// 换了当前文件时关掉路径栏打开的、窗口中画出的菜单。
+    pub(in crate::app) fn close_stale_crumb_menu(&mut self) {
+        let open = matches!(self.overlays.menu_button, Some(MenuButton::EditorCrumb(_)))
+            && self.overlays.context_menu.is_some();
+        if !open {
+            self.status.editor_crumb_for = None;
+            return;
+        }
+        if self.status.editor_crumb_for.as_deref() != self.crumb_path() {
+            self.status.editor_crumb_for = None;
+            self.overlays.context_menu = None;
+            self.overlays.menu_button = None;
+            self.request_redraw();
+        }
     }
 
     /// 返回当前文件在状态栏上显示的路径段；没有活动文档时返回空列表。
@@ -377,30 +421,40 @@ impl App {
         })
     }
 
-    /// 处理对路径第 `index` 段（从 0 起）的点击：弹出该段的目录菜单。
+    /// 处理对路径栏 `bar` 第 `index` 段（从 0 起）的点击：弹出该段的目录菜单。
     ///
     /// 当前文件及其上层目录项打勾；子目录展开时才读内容。系统菜单的打勾项对准被点击的段，窗口中
-    /// 画出的菜单附在状态栏上方。在菜单中选中文件时打开它：系统菜单经事件循环回到
+    /// 画出的菜单附在状态栏上方，或编辑区路径栏的下方。在菜单中选中文件时打开它：系统菜单经事件循环回到
     /// [`UserEvent::FolderItem`]，没有系统菜单时（macOS 以外的平台、远端的目录，以及没有窗口的
     /// 测试中）在窗口中画出同样的菜单（`PopupRow::Entry`）。
-    pub(in crate::app) fn open_crumb_menu(&mut self, index: usize) {
-        let Some(&(rect, _)) = self.hits.crumbs.iter().find(|&&(_, i)| i == index) else {
+    pub(in crate::app) fn open_crumb_menu(&mut self, bar: CrumbBar, index: usize) {
+        let hits = match bar {
+            CrumbBar::Status => &self.hits.crumbs,
+            CrumbBar::Editor => &self.hits.editor_crumbs,
+        };
+        let Some(&(rect, _)) = hits.iter().find(|&&(_, i)| i == index) else {
             return;
         };
         let Some(crumb) = self.crumbs().into_iter().nth(index) else {
             return;
         };
         let current = self.crumb_path().map(Path::to_path_buf);
+        // 窗口中的菜单附在状态栏上，或路径栏上（放在它下方）。
+        let line = match bar {
+            CrumbBar::Status => self.layout.status,
+            CrumbBar::Editor => self.layout.breadcrumbs,
+        };
+        let line = Some((line.y, line.bottom()));
+        self.status.editor_crumb_for = (bar == CrumbBar::Editor).then(|| current.clone()).flatten();
         // 点击当前文件项（含未命名文件）时展示当前文件的大纲菜单；点击上级目录项时列出目录内容。
         if crumb.path.is_none() || crumb.path == current {
             self.ensure_outline_ready();
             self.open_button_menu(
-                MenuButton::Crumb(index),
+                bar.button(index),
                 crate::app::input::context_menu::MenuTarget::FileOutline,
                 (rect.x - MENU_TITLE_INSET, rect.y),
             );
-            let bar = self.layout.status;
-            self.align_popup(rect.x, Some((bar.y, bar.bottom())));
+            self.align_popup(rect.x, line);
             return;
         }
         let (Some(current), Some(path)) = (current, crumb.path) else {
@@ -423,10 +477,9 @@ impl App {
                 recent: Vec::new(),
                 popup: Some(popup),
             });
-            self.overlays.menu_button = Some(MenuButton::Crumb(index));
-            // 菜单附在状态栏上方，不遮挡状态栏；文字与被点击的段左对齐。
-            let bar = self.layout.status;
-            self.align_popup(rect.x, Some((bar.y, bar.bottom())));
+            self.overlays.menu_button = Some(bar.button(index));
+            // 菜单附在路径所在的栏上，不遮挡它；文字与被点击的段左对齐。
+            self.align_popup(rect.x, line);
             self.load_folder_levels();
             self.set_hover(Hover::None);
             self.update_cursor_icon();
@@ -438,10 +491,11 @@ impl App {
         // （[`App::show_crumb_menu`]），期间这一段显示为按下状态。
         #[cfg(target_os = "macos")]
         {
-            self.overlays.menu_button = Some(MenuButton::Crumb(index));
+            self.overlays.menu_button = Some(bar.button(index));
             let at = (f64::from(rect.x - MENU_TITLE_INSET), f64::from(rect.y));
             let (dir, listed) = (dir.to_path_buf(), Arc::clone(&self.status.folders));
             self.status.crumb = Some(PendingMenu {
+                bar,
                 index,
                 dir: dir.clone(),
                 current: current.clone(),
@@ -457,7 +511,7 @@ impl App {
             self.request_redraw();
         }
         #[cfg(not(target_os = "macos"))]
-        let _ = (dir, rect);
+        let _ = (dir, rect, line);
     }
 
     /// 后台读好了目录 `listed`：其中有等着弹出的系统目录菜单的那一级时安排弹出它（菜单在下一轮
@@ -480,7 +534,7 @@ impl App {
         let window = self.window.handle.clone();
         if let Some(window) = window.filter(|_| current == Some(pending.current.as_path())) {
             // 菜单弹出期间窗口不会重绘，因此先同步绘制一次，把这一段显示为按下状态。
-            self.overlays.menu_button = Some(MenuButton::Crumb(pending.index));
+            self.overlays.menu_button = Some(pending.bar.button(pending.index));
             self.paint_now();
             let icons = self.folder_icons();
             FOLDER_ICONS.set(icons);

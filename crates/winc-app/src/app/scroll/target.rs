@@ -357,7 +357,7 @@ impl App {
                 self.terminal.strip.wheel(delta);
             }
             ScrollTarget::Terminal => self.terminal_wheel(dy),
-            ScrollTarget::Tool(kind) => self.scroll_tool_by(kind, -dy),
+            ScrollTarget::Tool(kind) => self.scroll_tool_by(kind, -dy, -along),
             ScrollTarget::Markdown => {
                 // 横向滚动落在比正文宽的表格上时滚动该表格，其余按竖直方向滚动预览。
                 let table =

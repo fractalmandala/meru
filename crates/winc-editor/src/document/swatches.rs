@@ -1,9 +1,11 @@
-//! 颜色字面量之前的色块：十六进制颜色（`#rgb`、`#rgba`、`#rrggbb`、`#rrggbbaa`）和参数都是数字的
-//! `rgb()`、`rgba()`、`hsl()`、`hsla()`。
+//! 颜色字面量之前的色块：十六进制颜色（`#rgb`、`#rgba`、`#rrggbb`、`#rrggbbaa`）、参数都是数字的
+//! `rgb()`、`rgba()`、`hsl()`、`hsla()`，以及 `oklch()`（百分比或小数的亮度，可带 `/ 不透明度`）。
 //!
 //! 色块与内联提示一样占用虚拟宽度（见 `lsp::inlays`）。只扫描绘制的行，结果记在 [`SwatchScan`]
 //! 中；编辑后只重新扫描改动行及其下方的可见行。字面量前后不能紧接字母、数字或下划线。十六进制
-//! 颜色须位于字符串中或着色为数字，颜色函数不在注释中即可。
+//! 颜色须位于字符串中或着色为数字，颜色函数不在注释中即可。`oklch()` 的颜色按 CSS Color 4 的
+//! 色域映射换算到 sRGB（见 [`crate::oklch::to_srgb_mapped`]）；带逗号、缺少参数或含 `none` 的
+//! `oklch()` 不显示色块。
 
 use std::ops::Range;
 
@@ -13,6 +15,7 @@ use winc_syntax::{Highlighter, Token, TokenKind};
 
 use super::Document;
 use super::content::Content;
+use crate::oklch;
 
 /// 色块占用的显示列数（列）：色块居中，两侧与相邻字符留出间隔。
 pub const SWATCH_CELLS: usize = 2;
@@ -41,15 +44,27 @@ pub enum ColorFormat {
     Rgb,
     /// `hsl()` / `hsla()`。
     Hsl,
+    /// `oklch()`，按原字面量的亮度写法。
+    Oklch(OklchForm),
+}
+
+/// `oklch()` 中亮度的写法。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OklchForm {
+    /// 百分比，如 `oklch(77.46% 0.1577 57.87)`。
+    Percent,
+    /// 小数，如 `oklch(0.7746 0.1577 57.87)`。
+    Decimal,
 }
 
 impl ColorFormat {
-    /// 依次在 `Hex` → `Rgb` → `Hsl` 之间循环切换。
+    /// 依次在 `Hex` → `Rgb` → `Hsl` → `Oklch`（百分比）之间循环切换。
     pub fn next(self) -> Self {
         match self {
             ColorFormat::Hex => ColorFormat::Rgb,
             ColorFormat::Rgb => ColorFormat::Hsl,
-            ColorFormat::Hsl => ColorFormat::Hex,
+            ColorFormat::Hsl => ColorFormat::Oklch(OklchForm::Percent),
+            ColorFormat::Oklch(_) => ColorFormat::Hex,
         }
     }
 }
@@ -109,6 +124,25 @@ pub fn format_color([r, g, b, a]: [u8; 4], format: ColorFormat) -> String {
                 format!("hsl({hi}, {si}%, {li}%)")
             } else {
                 format!("hsla({hi}, {si}%, {li}%, {})", alpha_str())
+            }
+        }
+        ColorFormat::Oklch(form) => {
+            let channel = |v: u8| f64::from(v) / 255.0;
+            let col = oklch::srgb_to_oklch(channel(r), channel(g), channel(b), channel(a));
+            let l = match form {
+                OklchForm::Percent => format!("{}%", oklch::fmt_num(col.l * 100.0, 2)),
+                OklchForm::Decimal => oklch::fmt_num(col.l, 4),
+            };
+            let c = oklch::fmt_num(col.c, 4);
+            let h = if col.c < oklch::ACHROMATIC {
+                "0".to_owned()
+            } else {
+                oklch::fmt_num(col.h, 2)
+            };
+            if a == 255 {
+                format!("oklch({l} {c} {h})")
+            } else {
+                format!("oklch({l} {c} {h} / {})", oklch::fmt_num(col.a, 3))
             }
         }
     }
@@ -314,13 +348,13 @@ impl LineReader<'_> {
     }
 }
 
-/// 一段文字中是否可能有颜色字面量：含有 `#`，或含有前一个字符为 `b`、`l`、`a`（不分大小写）的
-/// `(`。只逐字节比较，不分配内存。
+/// 一段文字中是否可能有颜色字面量：含有 `#`，或含有前一个字符为 `b`、`l`、`a`、`h`（不分大小写）
+/// 的 `(`。只逐字节比较，不分配内存。
 fn maybe_color<'a>(chunks: impl Iterator<Item = &'a str>) -> bool {
     let mut previous = 0u8;
     for chunk in chunks {
         for &b in chunk.as_bytes() {
-            if b == b'#' || (b == b'(' && matches!(previous | 0x20, b'b' | b'l' | b'a')) {
+            if b == b'#' || (b == b'(' && matches!(previous | 0x20, b'b' | b'l' | b'a' | b'h')) {
                 return true;
             }
             previous = b;
@@ -434,12 +468,22 @@ fn function_color(line: &str, i: usize) -> Option<(usize, usize, [u8; 4], ColorF
     let format = match &bytes[from..i] {
         n if n.eq_ignore_ascii_case(b"rgb") || n.eq_ignore_ascii_case(b"rgba") => ColorFormat::Rgb,
         n if n.eq_ignore_ascii_case(b"hsl") || n.eq_ignore_ascii_case(b"hsla") => ColorFormat::Hsl,
+        n if n.eq_ignore_ascii_case(b"oklch") => ColorFormat::Oklch(OklchForm::Percent),
         _ => return None,
     };
     let close = bytes[i + 1..]
         .iter()
         .take(ARGS_LIMIT)
         .position(|&b| b == b')')?;
+    if format == ColorFormat::Oklch(OklchForm::Percent) {
+        let inner = &line[i + 1..i + 1 + close];
+        let color = oklch_color(&line[from..i + 2 + close], inner)?;
+        let form = match inner.split_ascii_whitespace().next() {
+            Some(first) if first.ends_with('%') => OklchForm::Percent,
+            _ => OklchForm::Decimal,
+        };
+        return Some((name, close + 2, color, ColorFormat::Oklch(form)));
+    }
     let (args, count) = arguments(&line[i + 1..i + 1 + close])?;
     let alpha = match (count, args[3]) {
         (3, _) => 1.0,
@@ -469,7 +513,7 @@ fn function_color(line: &str, i: usize) -> Option<(usize, usize, [u8; 4], ColorF
             };
             hsl_to_rgb(hue, share(args[1])?, share(args[2])?)
         }
-        ColorFormat::Hex => return None,
+        ColorFormat::Hex | ColorFormat::Oklch(_) => return None,
     };
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     Some((
@@ -478,6 +522,28 @@ fn function_color(line: &str, i: usize) -> Option<(usize, usize, [u8; 4], ColorF
         [byte(r), byte(g), byte(b), byte(alpha)],
         format,
     ))
+}
+
+/// 解析 `oklch()` 字面量 `code`（括号内为 `inner`），返回映射到 sRGB 后的颜色。
+///
+/// 只接受空格分隔的三个参数和可选的 `/ 不透明度`；带逗号或含 `none` 时不认作颜色。
+fn oklch_color(code: &str, inner: &str) -> Option<[u8; 4]> {
+    if inner.contains(',') || inner.to_ascii_lowercase().contains("none") {
+        return None;
+    }
+    let (main, alpha) = match inner.split_once('/') {
+        Some((main, alpha)) => (main, Some(alpha)),
+        None => (inner, None),
+    };
+    if main.split_ascii_whitespace().count() != 3
+        || alpha.is_some_and(|a| a.split_ascii_whitespace().count() != 1)
+    {
+        return None;
+    }
+    let col = oklch::parse_color(code)?;
+    let [r, g, b] = oklch::to_srgb_mapped(col).rgb;
+    let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Some([byte(r), byte(g), byte(b), byte(col.a)])
 }
 
 /// 解析颜色函数括号内的文字 `text`，返回各参数（数值，单位）及参数个数（3 或 4）。
@@ -579,4 +645,195 @@ fn changed_lines(rope: &Rope, old: &[Swatch], new: &[Swatch]) -> Option<Range<us
     let last = ats.max()?;
     let line = |at: usize| rope.char_to_line(at.min(rope.len_chars()));
     Some(line(first)..line(last) + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+    use crate::DocumentId;
+    use crate::test_util::scratch;
+
+    /// The boxes of `line` in the file at `path`: (code text, color, format).
+    fn boxes(path: &Path, line: usize) -> Vec<(String, [u8; 4], ColorFormat)> {
+        let mut doc = Document::open(DocumentId(1), path.to_path_buf()).unwrap();
+        doc.update_swatches(std::slice::from_ref(&(line..line + 1)), true);
+        let rope = doc.text.rope().unwrap().clone();
+        let cols: Vec<usize> = doc.swatches_on(line).map(|(col, _)| col).collect();
+        cols.into_iter()
+            .map(|col| {
+                let (range, color, format) = doc.swatch_at(line, col).unwrap();
+                (rope.slice(range).to_string(), color, format)
+            })
+            .collect()
+    }
+
+    /// The line (from 0) of the first line of `path` that holds `text`.
+    fn line_of(path: &Path, text: &str) -> usize {
+        std::fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .position(|line| line.contains(text))
+            .unwrap()
+    }
+
+    #[test]
+    fn oklch_boxes_in_real_files() {
+        let raw = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/themes-raw");
+        let code = "oklch(77.46% 0.1577 57.87)";
+        let accent = (
+            [0xff, 0x99, 0x40, 0xff],
+            ColorFormat::Oklch(OklchForm::Percent),
+        );
+        for file in ["themesFracta.json", "themesFracta.md"] {
+            let path = raw.join(file);
+            let found = boxes(&path, line_of(&path, code));
+            let oklch: Vec<_> = (found.iter())
+                .filter(|(text, ..)| text.starts_with("oklch"))
+                .collect();
+            assert_eq!(oklch.len(), 1, "{file}: {found:?}");
+            assert_eq!(oklch[0].0, code, "{file}");
+            assert_eq!((oklch[0].1, oklch[0].2), accent, "{file}");
+        }
+        // The Markdown table row also has its hex and rgb() boxes, as before.
+        let md = raw.join("themesFracta.md");
+        let found = boxes(&md, line_of(&md, code));
+        assert!(
+            found.iter().any(|(text, ..)| text == "#ff9940"),
+            "{found:?}"
+        );
+        assert!(
+            found.iter().any(|(text, ..)| text == "rgb(255, 153, 64)"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn oklch_forms_and_rejects() {
+        let dir = scratch("oklch-forms");
+        let lines = [
+            "a { color: oklch(77.4% 0.15 57); }",
+            "b { color: oklch(0.774 0.15 57); }",
+            "c { color: oklch(77.4% 0.15 57 / 0.5); }",
+            "d { color: oklch(0.774 0.15 57 / 50%); }",
+            "e { color: oklch(70% 37.5% 140); }",
+            "f { color: oklch(70% 0.15 0.5turn); }",
+            "g { color: OKLCH(70% 0.15 140deg); }",
+            "h { color: oklch(70% 0.15 3.14159rad); }",
+            "i { color: oklch(70% 0.15 200grad); }",
+            "j { color: oklch(70% 0.4 140); }",
+            "k { color: xoklch(70% 0.15 140); }",
+            "l { color: my-oklch(70% 0.15 140); }",
+            "m { color: oklch(70%, 0.15, 140); }",
+            "n { color: oklch(70% none 140); }",
+            "o { color: oklch(70% 0.15); }",
+            "p { color: oklch(70% 0.15 140 / ); }",
+            "q { color: oklch(70.000000000000000000000000000000000000000000000000000000000% 0.15 140); }",
+            "/* r { color: oklch(70% 0.15 140); } */",
+        ];
+        let path = dir.join("colors.css");
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+        let mut doc = Document::open(DocumentId(1), path).unwrap();
+        doc.update_swatches(std::slice::from_ref(&(0..lines.len())), true);
+        let rope = doc.text.rope().unwrap().clone();
+        let mapped = |code: &str| {
+            let col = oklch::parse_color(code).unwrap();
+            let [r, g, b] = oklch::to_srgb_mapped(col).rgb;
+            let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            [byte(r), byte(g), byte(b), byte(col.a)]
+        };
+        let found = |line: usize| -> Vec<(String, [u8; 4], ColorFormat)> {
+            let cols: Vec<usize> = doc.swatches_on(line).map(|(col, _)| col).collect();
+            cols.into_iter()
+                .map(|col| {
+                    let (range, color, format) = doc.swatch_at(line, col).unwrap();
+                    (rope.slice(range).to_string(), color, format)
+                })
+                .collect()
+        };
+        let percent = ColorFormat::Oklch(OklchForm::Percent);
+        let decimal = ColorFormat::Oklch(OklchForm::Decimal);
+        let expected = [
+            ("oklch(77.4% 0.15 57)", percent),
+            ("oklch(0.774 0.15 57)", decimal),
+            ("oklch(77.4% 0.15 57 / 0.5)", percent),
+            ("oklch(0.774 0.15 57 / 50%)", decimal),
+            ("oklch(70% 37.5% 140)", percent),
+            ("oklch(70% 0.15 0.5turn)", percent),
+            ("OKLCH(70% 0.15 140deg)", percent),
+            ("oklch(70% 0.15 3.14159rad)", percent),
+            ("oklch(70% 0.15 200grad)", percent),
+            ("oklch(70% 0.4 140)", percent),
+        ];
+        for (line, (code, format)) in expected.into_iter().enumerate() {
+            assert_eq!(
+                found(line),
+                [(code.to_owned(), mapped(code), format)],
+                "{code}"
+            );
+        }
+        // The two forms of the same color give the same box, and the alpha is 0.5.
+        assert_eq!(found(0)[0].1, found(1)[0].1);
+        assert_eq!(found(2)[0].1[3], 128);
+        assert_eq!(found(3)[0].1, found(2)[0].1);
+        // 37.5% chroma is 0.15, and the hue units give 180 degrees.
+        assert_eq!(found(4)[0].1, mapped("oklch(70% 0.15 140)"));
+        for line in [5, 7, 8] {
+            assert_eq!(
+                found(line)[0].1,
+                mapped("oklch(70% 0.15 180)"),
+                "{}",
+                lines[line]
+            );
+        }
+        // Outside sRGB: the box shows the gamut-mapped color.
+        assert!(oklch::to_srgb_mapped(oklch::parse_color("oklch(70% 0.4 140)").unwrap()).mapped);
+        for (line, text) in lines.iter().enumerate().skip(10) {
+            assert!(found(line).is_empty(), "{text}: {:?}", found(line));
+        }
+    }
+
+    #[test]
+    fn oklch_format_and_cycle() {
+        let accent = [0xff, 0x99, 0x40, 0xff];
+        let percent = ColorFormat::Oklch(OklchForm::Percent);
+        let decimal = ColorFormat::Oklch(OklchForm::Decimal);
+        assert_eq!(format_color(accent, percent), "oklch(77.46% 0.1577 57.87)");
+        assert_eq!(format_color(accent, decimal), "oklch(0.7746 0.1577 57.87)");
+        let half = [0xff, 0x99, 0x40, 0x80];
+        assert_eq!(
+            format_color(half, percent),
+            "oklch(77.46% 0.1577 57.87 / 0.502)"
+        );
+        assert_eq!(
+            format_color([0x80, 0x80, 0x80, 0xff], percent),
+            "oklch(59.99% 0 0)"
+        );
+        // The other formats do not change.
+        assert_eq!(format_color(accent, ColorFormat::Hex), "#ff9940");
+        assert_eq!(
+            format_color(half, ColorFormat::Rgb),
+            "rgba(255, 153, 64, 0.5)"
+        );
+        assert_eq!(format_color(accent, ColorFormat::Hsl), "hsl(28, 100%, 63%)");
+        let cycle: Vec<ColorFormat> =
+            std::iter::successors(Some(ColorFormat::Hex), |f| Some(f.next()))
+                .take(5)
+                .collect();
+        assert_eq!(
+            cycle,
+            [
+                ColorFormat::Hex,
+                ColorFormat::Rgb,
+                ColorFormat::Hsl,
+                percent,
+                ColorFormat::Hex
+            ]
+        );
+        assert_eq!(decimal.next(), ColorFormat::Hex);
+        // `maybe_color` lets lines with `h(` through, for `oklch(`.
+        assert!(maybe_color(["oklch(1 0 0)"].into_iter()));
+        assert!(!maybe_color(["plain text"].into_iter()));
+    }
 }

@@ -26,6 +26,8 @@ pub struct StatusState {
     pub(crate) colors: HashMap<PathBuf, u32>,
     /// 后台为目录菜单读好的目录及其菜单项。
     pub(in crate::app) folders: breadcrumb::Listed,
+    /// 路径栏的菜单打开时的当前文件：换了当前文件时关掉窗口中画出的菜单。
+    pub(in crate::app) editor_crumb_for: Option<PathBuf>,
     /// 等目录读好后要弹出的系统目录菜单。
     #[cfg(target_os = "macos")]
     pub(in crate::app) crumb: Option<breadcrumb::PendingMenu>,

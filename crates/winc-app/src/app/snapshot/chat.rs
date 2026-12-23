@@ -16,7 +16,10 @@ use winc_editor::FileIndex;
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
 use super::*;
-use crate::app::tools::chat::{ChatEvent, ChatRow, model_rows, transcript_rows};
+use crate::app::tools::chat::{
+    ChatEvent, ChatRow, ChipFilter, ModelListItem, list_rows, model_count_label, model_list,
+    transcript_rows,
+};
 use crate::app::tools::{ToolFocus, ToolHit, ToolKind, ToolsState};
 use crate::keymap::Action;
 
@@ -433,87 +436,536 @@ fn chat_mention_finds_project_files() {
     shoot_if_asked(&mut app, "chat-mention-project-files");
 }
 
+/// Starts the real pi in `folder` with the configuration `settings` and waits until pi reports
+/// its models. Pi starts no model turn, so the test costs no tokens.
+fn start_real_pi(
+    app: &mut App,
+    folder: &Path,
+    config: &Path,
+    settings: serde_json::Value,
+) -> Arc<PiChat> {
+    let path = config.join("pi-chat.json");
+    std::fs::write(&path, serde_json::to_string_pretty(&settings).unwrap()).unwrap();
+    app.tools.chat.settings_path = Some(path);
+    app.tools.chat.state_dir = Some(config.join("state"));
+    app.tools.chat.env = Some(pi_chat_core::launch::login_shell_env());
+    app.chat_start(folder.to_path_buf(), Arc::new(|_| {}));
+    let chat = app.tools.chat.chat.clone().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while chat.read(|s| s.models().is_empty() || *s.status() != Status::Idle) {
+        assert!(
+            Instant::now() < deadline,
+            "pi did not report its models: {:?}",
+            chat.read(|s| s.status().clone())
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    chat
+}
+
+fn models_of(chat: &PiChat) -> Vec<PiModel> {
+    chat.read(|s| s.models().to_vec())
+}
+
+fn key(model: &PiModel) -> String {
+    format!("{}/{}", model.provider, model.id)
+}
+
+fn read_json(path: &Path) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn query_key(app: &mut App, key: NamedKey) -> bool {
+    app.on_key_tool_key(ToolFocus::ChatModelQuery, &Key::Named(key), "", false)
+}
+
+fn hit_rect(app: &App, hit: ToolHit) -> Option<Rect> {
+    app.hits
+        .tools
+        .iter()
+        .find(|(_, h)| *h == hit)
+        .map(|(r, _)| *r)
+}
+
 #[test]
 fn chat_model_picker() {
-    let model = |provider: &str, id: &str| PiModel {
-        id: id.to_owned(),
-        name: None,
-        provider: provider.to_owned(),
-        context_window: None,
-        reasoning: false,
-    };
-    let models = [
-        model("anthropic", "claude-a"),
-        model("anthropic", "claude-b"),
-        model("openai", "gpt-c"),
-    ];
-    let favorites = ["openai/gpt-c".to_owned()];
-    let rows = model_rows(&models, &favorites, Some(&models[1]), "");
-    let labels: Vec<(&str, bool, bool)> = rows
-        .iter()
-        .map(|r| (r.label.as_str(), r.favorite, r.active))
-        .collect();
-    assert_eq!(
-        labels,
-        [
-            ("openai / gpt-c", true, false),
-            ("anthropic / claude-a", false, false),
-            ("anthropic / claude-b", false, true),
-        ]
-    );
-    let rows = model_rows(&models, &favorites, None, "ANTH b");
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].label, "anthropic / claude-b");
-
-    // Selecting a model saves `provider` and `model` and keeps the other fields.
     let dir = sample_folder("chat-model");
     let config = config_folder("chat-model-config");
-    let settings = config.join("pi-chat.json");
-    std::fs::write(&settings, "{\n  \"access_mode\": \"supervised\"\n}\n").unwrap();
     let mut app = app_with(&dir, false);
-    app.tools.chat.settings_path = Some(settings.clone());
-    app.tools.chat.state_dir = Some(config.join("state"));
     app.show_tool_tab(ToolKind::Chat);
-    assert_eq!(app.tools.chat.model_label(), "Model");
+    let settings = config.join("pi-chat.json");
+    let chat = start_real_pi(
+        &mut app,
+        &dir,
+        &config,
+        serde_json::json!({ "access_mode": "supervised", "auto_session_titles": false }),
+    );
+    let models = models_of(&chat);
+    assert!(models.len() >= 2, "pi reports {} models", models.len());
+    // One favorite gives the two group headers.
+    app.tools.chat.favorites = vec![key(&models[1])];
 
-    // The button opens the picker and gives the focus to its query field.
+    // B1: the button opens the popover with an empty search field that has the focus.
     paint(&mut app);
-    assert!(app.hits.tools.iter().any(|(_, h)| *h == ToolHit::ChatModel));
-    app.press_tool_hit(ToolHit::ChatModel, 0.0, 0.0, 1);
+    let button = hit_rect(&app, ToolHit::ChatModel).expect("the model button shows");
+    click(&mut app, center_of(button));
     assert!(app.tools.chat.model_open);
     assert_eq!(app.focus, Focus::Tool(ToolFocus::ChatModelQuery));
+    assert_eq!(app.tools.chat.model_query.text(), "");
     paint(&mut app);
+    assert!(hit_rect(&app, ToolHit::ChatModelQuery).is_some());
+    let items = app.tools.chat.model_items();
+    assert!(matches!(items[0], ModelListItem::Header("FAVORITES")));
+    assert!(matches!(items[2], ModelListItem::Header("ALL MODELS")));
+    let rows = app.tools.chat.model_rows();
+    assert_eq!(key(&rows[0].model), key(&models[1]));
+    assert_eq!(key(&rows[1].model), key(&models[0]));
+
+    // B14: Up and Down skip the headers and wrap.
+    assert_eq!(app.tools.chat.model_selected, 0);
+    query_key(&mut app, NamedKey::ArrowDown);
+    assert_eq!(app.tools.chat.model_selected, 1, "the header is skipped");
+    query_key(&mut app, NamedKey::ArrowUp);
+    query_key(&mut app, NamedKey::ArrowUp);
+    assert_eq!(app.tools.chat.model_selected, rows.len() - 1, "Up wraps");
+    query_key(&mut app, NamedKey::ArrowDown);
+    assert_eq!(app.tools.chat.model_selected, 0, "Down wraps");
+    // The list scrolls to keep the last row in view.
+    query_key(&mut app, NamedKey::ArrowUp);
+    paint(&mut app);
+    let last = rows.len() - 1;
     assert!(
         app.hits
             .tools
             .iter()
-            .any(|(_, h)| *h == ToolHit::ChatModelQuery)
+            .any(|(r, h)| *h == ToolHit::ChatModelRow(last)
+                && app
+                    .tools
+                    .chat
+                    .model_list_rect
+                    .contains(r.x + 4.0, r.bottom() - 1.0)),
+        "the last row shows"
     );
-    type_text(&mut app, "gpt");
-    assert_eq!(app.tools.chat.model_query.text(), "gpt");
+    // After a change of the query, the first row is selected.
+    type_text(&mut app, &models[0].id);
+    assert_eq!(app.tools.chat.model_selected, 0);
+    assert_eq!(app.tools.chat.model_scroll, 0.0);
     shoot_if_asked(&mut app, "chat-model-picker");
-    // Escape closes the picker and gives the focus back to the composer.
-    app.on_key_tool_key(
-        ToolFocus::ChatModelQuery,
-        &Key::Named(NamedKey::Escape),
-        "",
-        false,
-    );
+
+    // B1: Escape closes the popover and gives the focus to the composer.
+    query_key(&mut app, NamedKey::Escape);
     assert!(!app.tools.chat.model_open);
     assert_eq!(app.focus, Focus::Tool(ToolFocus::ChatComposer));
+    // A second click on the button closes the popover.
+    click(&mut app, center_of(button));
+    assert!(app.tools.chat.model_open);
+    click(&mut app, center_of(button));
+    assert!(!app.tools.chat.model_open);
+    // A click outside the popover closes it.
+    click(&mut app, center_of(button));
+    app.press_tool_hit(ToolHit::ChatTranscript, 0.0, 0.0, 1);
+    assert!(!app.tools.chat.model_open);
 
-    app.chat_set_model(models[2].clone());
-    let saved = std::fs::read_to_string(&settings).unwrap();
-    let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
-    assert_eq!(saved["provider"], "openai");
-    assert_eq!(saved["model"], "gpt-c");
+    // B13: Enter selects the model, saves `provider` and `model`, and keeps the other fields.
+    click(&mut app, center_of(button));
+    type_text(
+        &mut app,
+        &format!("{} {}", models[0].provider, models[0].id),
+    );
+    let target = app.tools.chat.model_rows()[0].model.clone();
+    query_key(&mut app, NamedKey::Enter);
+    assert!(!app.tools.chat.model_open);
+    assert_eq!(app.focus, Focus::Tool(ToolFocus::ChatComposer));
+    let saved = read_json(&settings);
+    assert_eq!(saved["provider"], target.provider.as_str());
+    assert_eq!(saved["model"], target.id.as_str());
     assert_eq!(saved["access_mode"], "supervised");
-    assert_eq!(app.tools.chat.model_label(), "gpt-c");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while chat.read(|s| s.model().is_none_or(|m| key(m) != key(&target))) {
+        assert!(Instant::now() < deadline, "pi did not change its model");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(app.tools.chat.model_label(), target.id);
 
     // The next start of pi reads the saved model.
     let loaded = crate::app::tools::chat::load_chat_settings(Some(&settings));
-    assert_eq!(loaded.provider.as_deref(), Some("openai"));
-    assert_eq!(loaded.model.as_deref(), Some("gpt-c"));
+    assert_eq!(loaded.provider.as_deref(), Some(target.provider.as_str()));
+    assert_eq!(loaded.model.as_deref(), Some(target.id.as_str()));
+}
+
+#[test]
+fn chat_model_popover_layout() {
+    let dir = sample_folder("chat-model-layout");
+    let config = config_folder("chat-model-layout-config");
+    let mut app = app_with(&dir, false);
+    app.show_tool_tab(ToolKind::Chat);
+    let chat = start_real_pi(&mut app, &dir, &config, serde_json::json!({}));
+    let models = models_of(&chat);
+    app.chat_toggle_model_picker();
+    paint(&mut app);
+
+    // B2: above the composer, as wide as it, with a 6 pixel gap, and inside the panel.
+    let rect = app.tools.chat.model_rect.expect("the popover is drawn");
+    let composer = app.tools.chat.composer_rect;
+    let panel = app.tool_content_rect(ToolKind::Chat).unwrap();
+    assert_eq!(rect.bottom(), composer.y - 6.0);
+    assert_eq!((rect.x, rect.w), (composer.x, composer.w));
+    assert!(rect.y >= panel.y + 8.0 - 0.01 && rect.h <= 480.0);
+    // B3: the search field, the chips, the rows, and the stars have hits.
+    assert!(hit_rect(&app, ToolHit::ChatModelQuery).is_some());
+    assert!(hit_rect(&app, ToolHit::ChatModelChip(0)).is_some());
+    assert!(hit_rect(&app, ToolHit::ChatModelRow(0)).is_some());
+    assert!(hit_rect(&app, ToolHit::ChatModelStar(0)).is_some());
+    let query = hit_rect(&app, ToolHit::ChatModelQuery).unwrap();
+    let chips = app.tools.chat.chip_rect;
+    let list = app.tools.chat.model_list_rect;
+    assert!(query.bottom() <= chips.y + 0.01 && chips.bottom() <= list.y + 0.01);
+    assert!(list.bottom() < rect.bottom());
+    // B12: the footer counts the rows.
+    assert_eq!(app.tools.chat.model_rows().len(), models.len());
+    assert_eq!(
+        model_count_label(models.len()),
+        format!("{} models", models.len())
+    );
+    shoot_if_asked(&mut app, "chat-model-popover");
+
+    // The popover keeps its place while the user types.
+    let unique = models
+        .iter()
+        .map(|m| format!("{} {}", m.provider, m.id))
+        .find(|q| model_list(&models, &[], None, q, None).len() == 1)
+        .expect("one model has a unique query");
+    type_text(&mut app, &unique);
+    paint(&mut app);
+    assert_eq!(app.tools.chat.model_rect, Some(rect));
+    assert_eq!(app.tools.chat.model_rows().len(), 1);
+    assert_eq!(model_count_label(1), "1 model");
+    // A click inside the popover, but not on a row, keeps it open.
+    app.press_tool_hit(ToolHit::ChatModelPopover, 0.0, 0.0, 1);
+    app.tools_tick(Instant::now());
+    assert!(app.tools.chat.model_open);
+}
+
+#[test]
+fn chat_model_chip_scroll() {
+    let dir = sample_folder("chat-model-chips");
+    let config = config_folder("chat-model-chips-config");
+    let mut app = app_with(&dir, false);
+    // A narrow panel.
+    app.terminal.width = 1.0;
+    app.show_tool_tab(ToolKind::Chat);
+    let chat = start_real_pi(&mut app, &dir, &config, serde_json::json!({}));
+    let models = models_of(&chat);
+    app.chat_toggle_model_picker();
+    paint(&mut app);
+    let chips = app.tools.chat.model_chips();
+    assert!(chips.len() >= 3, "{chips:?}");
+    assert!(
+        app.tools.chat.chip_max_scroll > 0.0,
+        "the chips are wider than the popover"
+    );
+
+    // B7: the wheel over the chip row scrolls it, along either axis, and nothing else.
+    let transcript = app.tools.chat.scroll;
+    let chip_row = app.tools.chat.chip_rect;
+    app.pointer.mouse = center_of(chip_row);
+    app.on_wheel(MouseScrollDelta::PixelDelta(PhysicalPosition::new(
+        0.0, -30.0,
+    )));
+    assert!(app.tools.chat.chip_scroll > 0.0);
+    assert_eq!(app.tools.chat.model_scroll, 0.0);
+    assert_eq!(app.tools.chat.scroll, transcript);
+    let after = app.tools.chat.chip_scroll;
+    app.on_wheel(MouseScrollDelta::PixelDelta(PhysicalPosition::new(
+        20.0, 0.0,
+    )));
+    assert!(
+        app.tools.chat.chip_scroll < after,
+        "the sideways wheel scrolls back"
+    );
+    paint(&mut app);
+    shoot_if_asked(&mut app, "chat-model-chips");
+
+    // B6: a provider chip shows only its models; a second click shows all models again.
+    let provider = chips
+        .iter()
+        .position(|c| matches!(c.filter, ChipFilter::Provider(_)))
+        .unwrap();
+    let ChipFilter::Provider(name) = chips[provider].filter.clone() else {
+        unreachable!()
+    };
+    app.press_tool_hit(ToolHit::ChatModelChip(provider), 0.0, 0.0, 1);
+    assert!(app.tools.chat.model_open);
+    assert_eq!(app.focus, Focus::Tool(ToolFocus::ChatModelQuery));
+    let rows = app.tools.chat.model_rows();
+    assert_eq!(rows.len(), chips[provider].count);
+    assert!(rows.iter().all(|r| r.model.provider == name));
+    // The query and the chip filter together. The counts do not change.
+    type_text(&mut app, "zzzz-no-model");
+    assert!(app.tools.chat.model_rows().is_empty());
+    assert_eq!(app.tools.chat.model_chips(), chips);
+    app.tools.chat.model_query.set_text("");
+    app.press_tool_hit(ToolHit::ChatModelChip(provider), 0.0, 0.0, 1);
+    assert_eq!(app.tools.chat.model_chip, None);
+    assert_eq!(app.tools.chat.model_rows().len(), models.len());
+    // B17: the "Favorites" chip without favorites.
+    app.press_tool_hit(ToolHit::ChatModelChip(0), 0.0, 0.0, 1);
+    assert_eq!(app.tools.chat.model_chip, Some(ChipFilter::Favorites));
+    assert!(app.tools.chat.model_rows().is_empty());
+    assert_eq!(
+        app.tools.chat.model_note(),
+        "No favorite models. Click a star to add one."
+    );
+    // B6: when the popover opens again, no chip is active.
+    app.chat_toggle_model_picker();
+    app.chat_toggle_model_picker();
+    assert_eq!(app.tools.chat.model_chip, None);
+}
+
+#[test]
+fn chat_model_list_wheel() {
+    let dir = sample_folder("chat-model-wheel");
+    let config = config_folder("chat-model-wheel-config");
+    let mut app = app_with(&dir, false);
+    app.show_tool_tab(ToolKind::Chat);
+    start_real_pi(&mut app, &dir, &config, serde_json::json!({}));
+    // A long transcript under the popover would scroll if the wheel went to it.
+    app.tools.chat.max_scroll = 500.0;
+    app.tools.chat.scroll = 200.0;
+    app.tools.chat.at_bottom = false;
+    app.chat_toggle_model_picker();
+    paint(&mut app);
+    assert!(
+        app.tools.chat.model_max_scroll > 0.0,
+        "pi reports more models than fit"
+    );
+    let transcript = app.tools.chat.scroll;
+    query_key(&mut app, NamedKey::ArrowDown);
+    let selected = app.tools.chat.model_selected;
+
+    // B15: the wheel over the list scrolls the list, keeps the selection, and not the transcript.
+    let list = app.tools.chat.model_list_rect;
+    app.pointer.mouse = center_of(list);
+    app.on_wheel(MouseScrollDelta::PixelDelta(PhysicalPosition::new(
+        0.0, -80.0,
+    )));
+    assert!(app.tools.chat.model_scroll > 0.0, "the list scrolls");
+    assert_eq!(app.tools.chat.model_selected, selected);
+    assert_eq!(app.tools.chat.scroll, transcript);
+    paint(&mut app);
+    shoot_if_asked(&mut app, "chat-model-wheel");
+
+    // B16: the wheel over the search field and over the footer row changes nothing.
+    let scrolled = app.tools.chat.model_scroll;
+    let query = hit_rect(&app, ToolHit::ChatModelQuery).unwrap();
+    let rect = app.tools.chat.model_rect.unwrap();
+    for at in [center_of(query), (rect.x + 20.0, rect.bottom() - 10.0)] {
+        app.pointer.mouse = at;
+        app.on_wheel(MouseScrollDelta::PixelDelta(PhysicalPosition::new(
+            0.0, -80.0,
+        )));
+        assert_eq!(app.tools.chat.model_scroll, scrolled);
+        assert_eq!(app.tools.chat.scroll, transcript);
+    }
+}
+
+#[test]
+fn chat_model_favorite_star() {
+    let dir = sample_folder("chat-model-star");
+    let config = config_folder("chat-model-star-config");
+    let settings = config.join("pi-chat.json");
+    let mut app = app_with(&dir, false);
+    app.show_tool_tab(ToolKind::Chat);
+    let chat = start_real_pi(
+        &mut app,
+        &dir,
+        &config,
+        serde_json::json!({ "access_mode": "supervised", "auto_session_titles": false }),
+    );
+    let before = chat.read(|s| s.model().map(key));
+    app.chat_toggle_model_picker();
+    paint(&mut app);
+    let row = app.tools.chat.model_rows()[1].model.clone();
+
+    // B10: the star writes `favorite_models` at once, keeps the other fields, keeps the popover
+    // open, and does not select the model.
+    let star = hit_rect(&app, ToolHit::ChatModelStar(1)).expect("the star shows");
+    click(&mut app, center_of(star));
+    app.tools_tick(Instant::now());
+    assert!(app.tools.chat.model_open);
+    assert_eq!(app.tools.chat.favorites, [key(&row)]);
+    let saved = read_json(&settings);
+    assert_eq!(saved["favorite_models"], serde_json::json!([key(&row)]));
+    assert_eq!(saved["access_mode"], "supervised");
+    assert!(saved.get("model").is_none());
+    assert_eq!(chat.read(|s| s.model().map(key)), before);
+    // B11: the favorite shows under "FAVORITES", one time.
+    let items = app.tools.chat.model_items();
+    assert!(matches!(items[0], ModelListItem::Header("FAVORITES")));
+    let rows = list_rows(items);
+    assert_eq!(key(&rows[0].model), key(&row));
+    assert_eq!(
+        rows.iter().filter(|r| key(&r.model) == key(&row)).count(),
+        1
+    );
+    paint(&mut app);
+    shoot_if_asked(&mut app, "chat-model-favorite");
+
+    // A second click removes it.
+    app.press_tool_hit(ToolHit::ChatModelStar(0), 0.0, 0.0, 1);
+    assert!(app.tools.chat.favorites.is_empty());
+    assert_eq!(
+        read_json(&settings)["favorite_models"],
+        serde_json::json!([])
+    );
+
+    // B10: when Meru cannot write the file, the star goes back and the status bar says why.
+    let blocked = config.join("blocked");
+    std::fs::write(&blocked, "a file, not a folder").unwrap();
+    let path = blocked.join("pi-chat.json");
+    app.tools.chat.settings_path = Some(path.clone());
+    app.press_tool_hit(ToolHit::ChatModelStar(0), 0.0, 0.0, 1);
+    assert!(app.tools.chat.favorites.is_empty());
+    let flash = app.status.message.clone().unwrap_or_default();
+    assert!(
+        flash.starts_with(&format!("Agent: could not save {}: ", path.display())),
+        "{flash}"
+    );
+}
+
+#[test]
+fn chat_thinking_button() {
+    let dir = sample_folder("chat-thinking-button");
+    let config = config_folder("chat-thinking-button-config");
+    let settings = config.join("pi-chat.json");
+    std::fs::write(&settings, "{\n  \"thinking_level\": \"low\"\n}\n").unwrap();
+    let mut app = app_with(&dir, false);
+    app.tools.chat.settings_path = Some(settings.clone());
+    app.tools.chat.state_dir = Some(config.join("state"));
+    app.show_tool_tab(ToolKind::Chat);
+
+    // B18, B19: right of the model button, with the level of the configuration file.
+    assert_eq!(app.tools.chat.thinking_button_label(), "Low");
+    paint(&mut app);
+    let model = hit_rect(&app, ToolHit::ChatModel).unwrap();
+    let thinking = hit_rect(&app, ToolHit::ChatThinking).unwrap();
+    assert!(thinking.x >= model.right());
+    assert!((thinking.y - model.y).abs() < 0.5);
+    std::fs::write(&settings, "{}\n").unwrap();
+    app.tools = ToolsState::default();
+    app.tools.chat.settings_path = Some(settings.clone());
+    app.show_tool_tab(ToolKind::Chat);
+    assert_eq!(app.tools.chat.thinking_button_label(), "Model default");
+
+    // B24: in a narrow panel, the hint goes first and the thinking label stays whole.
+    app.tools.chat.settings_model = Some("a-very-long-model-name-for-the-narrow-footer".to_owned());
+    app.terminal.width = 1.0;
+    paint(&mut app);
+    let panel = app.tool_content_rect(ToolKind::Chat).unwrap();
+    let model = hit_rect(&app, ToolHit::ChatModel).unwrap();
+    let thinking = hit_rect(&app, ToolHit::ChatThinking).unwrap();
+    let font = cpui_render::Font::ui(app.fonts.ui_small);
+    let renderer = app.frame.renderer.as_ref().unwrap().font_system();
+    let full_w = renderer.measure(font, "Model default ▾").ceil() + 16.0;
+    let model_full = renderer
+        .measure(font, "a-very-long-model-name-for-the-narrow-footer ▾")
+        .ceil()
+        + 16.0;
+    assert!(
+        (thinking.w - full_w).abs() < 0.5,
+        "{} {}",
+        thinking.w,
+        full_w
+    );
+    assert!(model.w < model_full, "the model label gets shorter");
+    assert!(thinking.right() <= panel.right());
+    shoot_if_asked(&mut app, "chat-thinking-narrow");
+}
+
+#[test]
+fn chat_thinking_list() {
+    let dir = sample_folder("chat-thinking-list");
+    let config = config_folder("chat-thinking-list-config");
+    let settings = config.join("pi-chat.json");
+    std::fs::write(&settings, "{\n  \"model\": \"keep-me\"\n}\n").unwrap();
+    let mut app = app_with(&dir, false);
+    app.tools.chat.settings_path = Some(settings.clone());
+    app.tools.chat.state_dir = Some(config.join("state"));
+    app.show_tool_tab(ToolKind::Chat);
+
+    // B20: without pi, the levels of `ThinkingLevel::ALL` without "Model default".
+    app.press_tool_hit(ToolHit::ChatThinking, 0.0, 0.0, 1);
+    assert!(app.tools.chat.thinking_open);
+    paint(&mut app);
+    let rows = app.tools.chat.thinking_rows();
+    assert_eq!(
+        rows,
+        ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+    );
+    for ix in 0..rows.len() {
+        assert!(hit_rect(&app, ToolHit::ChatThinkingRow(ix)).is_some());
+    }
+    shoot_if_asked(&mut app, "chat-thinking-list");
+
+    // B21: a click on "High" saves the level and keeps the other fields.
+    let high = rows.iter().position(|l| l == "high").unwrap();
+    app.press_tool_hit(ToolHit::ChatThinkingRow(high), 0.0, 0.0, 1);
+    assert!(!app.tools.chat.thinking_open);
+    let saved = read_json(&settings);
+    assert_eq!(saved["thinking_level"], "high");
+    assert_eq!(saved["model"], "keep-me");
+    assert_eq!(app.tools.chat.thinking_button_label(), "High");
+    let loaded = crate::app::tools::chat::load_chat_settings(Some(&settings));
+    assert_eq!(
+        loaded.thinking_level,
+        pi_chat_core::settings::ThinkingLevel::High
+    );
+
+    // Escape and a click outside the list close it without a change.
+    app.press_tool_hit(ToolHit::ChatThinking, 0.0, 0.0, 1);
+    assert!(app.tools.chat.thinking_open);
+    assert!(press(&mut app, NamedKey::Escape));
+    assert!(!app.tools.chat.thinking_open);
+    app.press_tool_hit(ToolHit::ChatThinking, 0.0, 0.0, 1);
+    app.press_tool_hit(ToolHit::ChatTranscript, 0.0, 0.0, 1);
+    assert!(!app.tools.chat.thinking_open);
+    assert_eq!(read_json(&settings)["thinking_level"], "high");
+}
+
+#[test]
+fn chat_popovers_exclusive() {
+    let dir = sample_folder("chat-popovers");
+    let mut app = app_with(&dir, false);
+    app.open_path(&dir.join("short.rs"));
+    app.show_tool_tab(ToolKind::Chat);
+    let open = |app: &App| {
+        let c = &app.tools.chat;
+        (
+            c.access_open,
+            c.model_open,
+            c.thinking_open,
+            c.mention.is_some(),
+        )
+    };
+    type_text(&mut app, "@");
+    assert_eq!(open(&app), (false, false, false, true));
+    app.press_tool_hit(ToolHit::ChatAccess, 0.0, 0.0, 1);
+    assert_eq!(open(&app), (true, false, false, false));
+    app.press_tool_hit(ToolHit::ChatModel, 0.0, 0.0, 1);
+    assert_eq!(open(&app), (false, true, false, false));
+    app.press_tool_hit(ToolHit::ChatThinking, 0.0, 0.0, 1);
+    assert_eq!(open(&app), (false, false, true, false));
+    app.press_tool_hit(ToolHit::ChatAccess, 0.0, 0.0, 1);
+    assert_eq!(open(&app), (true, false, false, false));
+    app.press_tool_hit(ToolHit::ChatThinking, 0.0, 0.0, 1);
+    assert_eq!(open(&app), (false, false, true, false));
+    app.press_tool_hit(ToolHit::ChatComposer, 0.0, 0.0, 1);
+    app.tools.chat.composer.set_text("");
+    app.tools.chat.thinking_open = true;
+    type_text(&mut app, "@");
+    assert_eq!(open(&app), (false, false, false, true));
+    app.press_tool_hit(ToolHit::ChatModel, 0.0, 0.0, 1);
+    assert_eq!(open(&app), (false, true, false, false));
 }
 
 #[test]
@@ -812,7 +1264,7 @@ fn chat_real_pi() {
     assert_eq!(live.app.tools.chat.status_label(), "Ready");
     eprintln!("R1 step 1: ready");
 
-    // Step 1b: the model picker lists the models of pi and selects the test model.
+    // Step 1b: the model picker lists the models of pi and selects the test model with Enter.
     live.wait("pi reports its models", 30, |s| !s.models().is_empty());
     let before = live.read(|s| s.model().map(|m| format!("{}/{}", m.provider, m.id)));
     live.app.press_tool_hit(ToolHit::ChatModel, 0.0, 0.0, 1);
@@ -820,11 +1272,14 @@ fn chat_real_pi() {
     live.wait("pi reports its models again", 30, |s| {
         !s.models().is_empty()
     });
+    let count = live.read(|s| s.models().len());
     let rows = live.app.tools.chat.model_rows();
-    let ix = rows
-        .iter()
-        .position(|r| r.model.provider == provider && r.model.id == model_id)
-        .unwrap_or_else(|| panic!("pi lists {model}: {} models", rows.len()));
+    assert!(
+        rows.iter()
+            .any(|r| r.model.provider == provider && r.model.id == model_id),
+        "pi lists {model}: {} models",
+        rows.len()
+    );
     paint(&mut live.app);
     assert!(
         live.app
@@ -833,8 +1288,19 @@ fn chat_real_pi() {
             .iter()
             .any(|(_, h)| matches!(h, ToolHit::ChatModelRow(_)))
     );
-    live.app
-        .press_tool_hit(ToolHit::ChatModelRow(ix), 0.0, 0.0, 1);
+    type_text(&mut live.app, model_id);
+    while live.app.tools.chat.model_rows()[live.app.tools.chat.model_selected]
+        .model
+        .provider
+        != provider
+        || live.app.tools.chat.model_rows()[live.app.tools.chat.model_selected]
+            .model
+            .id
+            != model_id
+    {
+        query_key(&mut live.app, NamedKey::ArrowDown);
+    }
+    assert!(query_key(&mut live.app, NamedKey::Enter));
     assert!(!live.app.tools.chat.model_open);
     live.wait("pi uses the test model", 30, |s| {
         s.model()
@@ -846,10 +1312,50 @@ fn chat_real_pi() {
     assert_eq!(saved["provider"], provider);
     assert_eq!(saved["model"], model_id);
     assert_eq!(saved["auto_session_titles"], false);
-    eprintln!(
-        "R1 step 1b: {} models, the model was {before:?}, now {model}",
-        rows.len()
+    eprintln!("R1 step 1b: {count} models, the model was {before:?}, now {model}");
+
+    // Step 1c: the star of the test model makes it a favorite.
+    live.app.press_tool_hit(ToolHit::ChatModel, 0.0, 0.0, 1);
+    let ix = (live.app.tools.chat.model_rows().iter())
+        .position(|r| r.model.provider == provider && r.model.id == model_id)
+        .unwrap();
+    live.app
+        .press_tool_hit(ToolHit::ChatModelStar(ix), 0.0, 0.0, 1);
+    assert!(live.app.tools.chat.model_open);
+    assert_eq!(
+        read_json(&settings)["favorite_models"],
+        serde_json::json!([model])
     );
+    let items = live.app.tools.chat.model_items();
+    assert!(matches!(items[0], ModelListItem::Header("FAVORITES")));
+    assert!(
+        matches!(&items[1], ModelListItem::Row(r) if r.model.provider == provider && r.model.id == model_id && r.active)
+    );
+    query_key(&mut live.app, NamedKey::Escape);
+    eprintln!("R1 step 1c: {model} is a favorite");
+
+    // Step 1d: pi reports the thinking levels of the test model; "high" applies at once.
+    live.wait("pi reports the thinking levels", 30, |s| {
+        !s.thinking_levels().is_empty()
+    });
+    let levels = live.app.tools.chat.thinking_rows();
+    let reported = live.read(|s| s.thinking_levels().to_vec());
+    assert_eq!(levels, reported);
+    live.app.press_tool_hit(ToolHit::ChatThinking, 0.0, 0.0, 1);
+    assert!(live.app.tools.chat.thinking_open);
+    let high = levels
+        .iter()
+        .position(|l| l == "high")
+        .unwrap_or_else(|| panic!("{model} has the level high: {levels:?}"));
+    live.app
+        .press_tool_hit(ToolHit::ChatThinkingRow(high), 0.0, 0.0, 1);
+    live.wait("pi uses the level high", 30, |s| {
+        s.thinking_level() == Some("high")
+    });
+    assert_eq!(live.app.tools.chat.thinking_button_label(), "High");
+    assert_eq!(read_json(&settings)["thinking_level"], "high");
+    assert_eq!(read_json(&settings)["model"], model_id);
+    eprintln!("R1 step 1d: the levels are {levels:?}, and pi uses high");
 
     // Step 2: a bash tool row goes from running to done, and the answer streams in.
     live.send("Use the bash tool to run `ls`, then reply with the single word FINISHED.");
