@@ -8,7 +8,7 @@ updated: 2026-12-23
 
 # Meru Design improvement program
 
-This program improves the Design side of Meru and adds agent chat to Meru, in small sprints. A sprint is one backlog item, from spec to verified code. The Design side is these parts of the code:
+This program improves Meru in small sprints. A sprint is one backlog item, from spec to verified code. The Design side and agent chat keep priority. The program works on any part of Meru when the user asks. The Design side is these parts of the code:
 
 - `engine/`, the Node design engine.
 - `crates/meru-design`, the Rust client for the engine.
@@ -53,7 +53,7 @@ A sprint is done only when the verification record and the live check show a pas
 
 ## Rules
 
-- Scope: Each sprint changes the Design side or agent chat only. If an agent finds a problem in another area, it adds the problem to the parking lot in `BACKLOG.md`.
+- Scope: Each sprint stays inside the area of its backlog item. The Design side and agent chat keep priority. Items outside them are in the backlog only when the user asks for them. If an agent finds a problem in another area, it adds the problem to the parking lot in `BACKLOG.md`.
 - Small changes: Each change matches the style of the code around it. Do not refactor code that the sprint does not need.
 - Builds: Run Rust builds with `nice -n 10 cargo <command> -j 2 -p <crate>`, and only for the crates that the sprint changed.
 - Installed app: Do not replace `/Applications/Meru.app`. The user installs new builds.
