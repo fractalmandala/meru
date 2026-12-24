@@ -13,7 +13,7 @@ use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 
 use super::{Winc, WindowKey};
-use crate::app::canvas::{CanvasEvent, Followup, Route, Setup};
+use crate::app::canvas::{CanvasEvent, Followup, LiveRequest, LiveState, Route, Setup};
 
 impl Winc {
     /// What the canvas needs from the code windows: the `canvas.doopPath` setting, the data
@@ -99,8 +99,60 @@ impl Winc {
                 }
             }
             Some(Followup::Route(route)) => self.canvas_route(route),
+            Some(Followup::Live(request)) => self.canvas_live(request),
             None => {}
         }
+    }
+
+    /// The code window that runs the live frames of the canvas: only the one that has the
+    /// canvas's project folder open (B17), not the window used last.
+    pub(crate) fn canvas_live_window(&self) -> Option<WindowKey> {
+        let project = self.canvas.project()?;
+        self.shared.window_with(project, None)
+    }
+
+    /// What the canvas page asks of the design session (sprint 006a): it goes to the code window
+    /// of the canvas. Without one the page learns `no-window`, and a start waits for one (B17).
+    fn canvas_live(&mut self, request: LiveRequest) {
+        let Some(key) = self.canvas_live_window() else {
+            if matches!(request, LiveRequest::Start(_)) {
+                self.canvas.set_live_waiting(true);
+            }
+            let state = LiveState::no_window(self.canvas.live_wanted());
+            self.canvas.set_live(state);
+            return;
+        };
+        if let Some(app) = self.by_key(key) {
+            match request {
+                LiveRequest::Start(project) => app.canvas_live_start(project.as_deref()),
+                LiveRequest::Retry => app.canvas_live_retry(),
+                LiveRequest::Switch(project) => app.canvas_switch(&project),
+            }
+        }
+        self.sync_canvas_live();
+    }
+
+    /// Gives the canvas page the state of the design session of its code window, once the page
+    /// is ready and when the state changed.
+    fn sync_canvas_live(&mut self) {
+        if !self.canvas.ready() {
+            return;
+        }
+        let wanted = self.canvas.live_wanted().map(str::to_owned);
+        let state = match self.canvas_live_window() {
+            Some(key) => {
+                let waited = self.canvas.take_live_waiting();
+                let Some(app) = self.by_key(key) else {
+                    return;
+                };
+                if waited {
+                    app.canvas_live_start(wanted.as_deref());
+                }
+                app.canvas_live_state(wanted.as_deref())
+            }
+            None => LiveState::no_window(wanted.as_deref()),
+        };
+        self.canvas.set_live(state);
     }
 
     /// A window event of the canvas window.
@@ -115,6 +167,12 @@ impl Winc {
     /// closes.
     fn canvas_closed(&mut self) {
         self.remember_canvas_window(false);
+        // A design session that only the live frames used stops with them (B23).
+        if let Some(key) = self.canvas_live_window()
+            && let Some(app) = self.by_key(key)
+        {
+            app.canvas_closed_stop();
+        }
         self.refresh_shared();
         let shown = (self.windows.iter())
             .any(|slot| !slot.app.is_settings_window() && !slot.app.window.hidden);
@@ -234,6 +292,7 @@ impl Winc {
         if let Some(look) = look {
             self.canvas.set_look(look);
         }
+        self.sync_canvas_live();
     }
 
     /// At the start: opens the canvas window again when it was open at the last quit (B9).
@@ -289,5 +348,21 @@ impl Winc {
     /// Test only: the canvas window closes as with ⌘W in it.
     pub(crate) fn close_canvas_for_test(&mut self) {
         self.canvas_route(Route::Close);
+    }
+
+    /// Test only: an event of the canvas window's page, then the step after each event.
+    pub(crate) fn canvas_event_for_test(&mut self, event: CanvasEvent) {
+        self.canvas_event(event);
+        self.sync_canvas();
+    }
+
+    /// Test only: the running canvas server's address, as if it had started.
+    pub(crate) fn set_canvas_origin_for_test(&mut self, origin: &str) {
+        self.canvas.set_server_origin_for_test(origin);
+    }
+
+    /// Test only: the live state last given to the canvas page.
+    pub(crate) fn canvas_live_sent_for_test(&self) -> Option<&LiveState> {
+        self.canvas.live_sent_for_test()
     }
 }

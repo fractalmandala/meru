@@ -3,6 +3,7 @@
 
 mod edits;
 mod inspector;
+mod live;
 
 pub(crate) use inspector::{
     is_boolean_prop, is_internal_prop, live_prop_bool, live_prop_options, live_prop_value,
@@ -811,6 +812,18 @@ pub struct DesignState {
     pub(crate) pending_target_menu: Vec<DesignTargetChoice>,
     /// Monotonic generation ID for the native Design target selector menu.
     pub(crate) target_menu_id: u64,
+    /// The canvas window started this session for its live frames, not Design mode (sprint
+    /// 006a, B23); cleared when the session stops.
+    pub started_for_canvas: bool,
+    /// `scheme://host:port` of the dev server that last answered `dev.start` for the open
+    /// project: live frames keep it while Design view starts another target on it.
+    pub(crate) dev_origin: Option<String>,
+    /// Cleared when [`Self::client`] is dropped: the events of a dropped daemon, its exit above
+    /// all, are dropped too, so that they do not end the session that replaced it (Retry).
+    client_current: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// Test only: daemon events go here instead of to the (absent) event loop.
+    #[cfg(test)]
+    pub(crate) test_events: Option<std::sync::mpsc::Sender<DesignEvent>>,
 }
 
 impl DesignState {
@@ -868,6 +881,11 @@ impl DesignState {
             layout: DesignLayout::default(),
             pending_target_menu: Vec::new(),
             target_menu_id: 0,
+            started_for_canvas: false,
+            dev_origin: None,
+            client_current: None,
+            #[cfg(test)]
+            test_events: None,
         }
     }
 
@@ -891,7 +909,11 @@ impl DesignState {
 
     /// Resets the daemon session and clears cached project/route state.
     pub fn reset_session(&mut self) {
+        if let Some(current) = self.client_current.take() {
+            current.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
         self.client = None;
+        self.started_for_canvas = false;
         self.project_root = None;
         self.follow_attempt = None;
         self.clear_project_state();
@@ -929,6 +951,7 @@ impl DesignState {
         self.last_error = None;
         self.pending_target_menu.clear();
         self.status = DesignStatus::Idle;
+        self.dev_origin = None;
         #[cfg(target_os = "macos")]
         if let Some(webview) = &mut self.webview {
             webview.clear_last_url();
@@ -1079,6 +1102,12 @@ impl App {
 
     /// Ensures the design daemon is spawned and matches the current workspace root.
     pub(crate) fn ensure_design_session(&mut self) {
+        let active = self.editor.active().and_then(|d| d.path.clone());
+        self.ensure_design_session_with(active);
+    }
+
+    /// [`Self::ensure_design_session`]; a new session opens the project that owns `active_file`.
+    fn ensure_design_session_with(&mut self, active_file: Option<PathBuf>) {
         let Some(root) = self.editor.root().map(Path::to_path_buf) else {
             self.design.reset_session();
             return;
@@ -1119,7 +1148,19 @@ impl App {
             .window_proxy
             .clone()
             .or_else(|| self.link.proxy.clone());
+        #[cfg(test)]
+        let test_events = self.design.test_events.clone();
+        let current = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let current_events = Arc::clone(&current);
         let on_event = Arc::new(move |event: DesignEvent| {
+            if !current_events.load(std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            #[cfg(test)]
+            if let Some(events) = &test_events {
+                let _ = events.send(event);
+                return;
+            }
             if let Some(proxy) = &proxy {
                 let _ = proxy.send_event(UserEvent::Design(DesignUserEvent::Daemon(event)));
             }
@@ -1130,7 +1171,7 @@ impl App {
                 self.design.status = DesignStatus::Starting;
                 self.design.last_error = None;
                 let mut params = serde_json::json!({ "root": root.to_string_lossy() });
-                if let Some(active_path) = self.editor.active().and_then(|d| d.path.as_deref())
+                if let Some(active_path) = active_file.as_deref()
                     && let Some(map) = params.as_object_mut()
                 {
                     map.insert(
@@ -1142,6 +1183,7 @@ impl App {
                     Ok(id) => {
                         self.design.pending_project_open = Some(id);
                         self.design.client = Some(client);
+                        self.design.client_current = Some(current);
                         self.seed_design_doc_revisions();
                     }
                     Err(err) => {
@@ -1218,8 +1260,11 @@ impl App {
 
     /// Clears any error and restarts the Design mode daemon/dev server.
     pub(crate) fn retry_design(&mut self) {
+        // A session that the canvas started stays the canvas's (B23).
+        let for_canvas = self.design.started_for_canvas;
         self.design.reset_session();
         self.ensure_design_session();
+        self.design.started_for_canvas = for_canvas && self.design.client.is_some();
         self.sync_design_webview();
         self.request_redraw();
     }
@@ -1768,6 +1813,7 @@ impl App {
                     self.design.pending_dev_start = None;
                     match serde_json::from_value::<DevServerInfo>(result) {
                         Ok(info) => {
+                            self.design.dev_origin = Some(live::url_origin(&info.url));
                             self.design.status = DesignStatus::Live {
                                 url: info.url.clone(),
                                 port: info.port,
@@ -1858,7 +1904,11 @@ impl App {
                 self.design.pending_props = None;
                 self.design.pending_edits.clear();
                 self.design.harness_live = false;
-                if self.design.mode == AppMode::Design && !self.design.has_error() {
+                self.design.dev_origin = None;
+                // Live frames show the stop as an error with Try Again, as Design mode does (B15).
+                let for_canvas = std::mem::take(&mut self.design.started_for_canvas);
+                let shown = self.design.mode == AppMode::Design || for_canvas;
+                if shown && !self.design.has_error() {
                     let detail = code.map_or_else(
                         || "terminated by signal".to_owned(),
                         |c| format!("exited with status {c}"),

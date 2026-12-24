@@ -71,6 +71,129 @@ pub(crate) enum PageMessage {
     /// Try Again (`retry`) or Restart (`restart`) on Meru's own error pages, with the page's
     /// nonce.
     Retry(Option<String>),
+    /// The picker opened or a live frame shows (sprint 006a): run the design session, for the
+    /// Svelte project `.0` once the canvas knows one.
+    LiveStart(Option<String>),
+    /// Try Again on a live frame (B15).
+    LiveRetry,
+    /// Switch on a live frame of another Svelte project (B18).
+    LiveSwitch(String),
+}
+
+/// What the canvas page asks of the design session of its code window (sprint 006a).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LiveRequest {
+    /// `live-start`: run the session (B22: only on this request).
+    Start(Option<String>),
+    /// `live-retry`: start the session again, as Retry in Design view (B15).
+    Retry,
+    /// `live-switch`: open Svelte project `.0` in the session (B18).
+    Switch(String),
+}
+
+/// The state of the design session for the live frames, as the page gets it with
+/// `window.__meru.setLive(…)` (see `apps/doop/src/lib/meruBridge.ts`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum LiveStatus {
+    /// No session: the canvas has not asked for one (B22), or it stopped.
+    #[default]
+    Idle,
+    /// The engine or the dev server starts (B14, B16).
+    Starting,
+    /// The dev server runs at `origin` (B11).
+    Live,
+    /// The session failed: `error`, with Try Again (B15).
+    Error,
+    /// No code window has the canvas's project folder open (B17).
+    NoWindow,
+    /// The session runs `project`, not the `wantedProject` of the canvas (B18).
+    OtherProject,
+}
+
+impl LiveStatus {
+    /// The name on the page.
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Starting => "starting",
+            Self::Live => "live",
+            Self::Error => "error",
+            Self::NoWindow => "no-window",
+            Self::OtherProject => "other-project",
+        }
+    }
+}
+
+/// A page of the Svelte project, for the picker (B3, B5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LivePage {
+    /// The route, for example `/about` or `/blog/[slug]`.
+    pub route: String,
+    /// The route has a `[param]` and cannot be picked (B5).
+    pub dynamic: bool,
+    /// The `+page.svelte`, relative to the Svelte project.
+    pub file: Option<String>,
+}
+
+/// A component of the Svelte project, for the picker (B3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LiveComponent {
+    /// The name that Design view shows.
+    pub name: String,
+    /// The `.svelte` file, relative to the Svelte project (the harness's `?file=`).
+    pub file: String,
+    /// The folder that Design view groups it under.
+    pub folder: Option<String>,
+}
+
+/// What `window.__meru.setLive(…)` gives the canvas page.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct LiveState {
+    /// The state of the session.
+    pub state: LiveStatus,
+    /// The Svelte project that the session runs, relative to the open folder (`.` for the
+    /// folder itself); `None` before the project is known.
+    pub project: Option<String>,
+    /// The Svelte project that the canvas asked for last (`live-start`, `live-switch`).
+    pub wanted_project: Option<String>,
+    /// `http://localhost:<port>` of the running dev server; only while it runs.
+    pub origin: Option<String>,
+    /// The pages of the project.
+    pub pages: Vec<LivePage>,
+    /// The components of the project.
+    pub components: Vec<LiveComponent>,
+    /// The error of the session (`error`).
+    pub error: Option<String>,
+}
+
+impl LiveState {
+    /// No code window has the canvas's project folder open (B17).
+    pub(crate) fn no_window(wanted: Option<&str>) -> LiveState {
+        LiveState {
+            state: LiveStatus::NoWindow,
+            wanted_project: wanted.map(str::to_owned),
+            ..LiveState::default()
+        }
+    }
+
+    /// The state as the page reads it.
+    pub(crate) fn to_json(&self) -> serde_json::Value {
+        let pages: Vec<_> = (self.pages.iter())
+            .map(|p| serde_json::json!({ "route": p.route, "dynamic": p.dynamic, "file": p.file }))
+            .collect();
+        let components: Vec<_> = (self.components.iter())
+            .map(|c| serde_json::json!({ "name": c.name, "file": c.file, "folder": c.folder }))
+            .collect();
+        serde_json::json!({
+            "state": self.state.as_str(),
+            "project": self.project,
+            "wantedProject": self.wanted_project,
+            "origin": self.origin,
+            "pages": pages,
+            "components": components,
+            "error": self.error,
+        })
+    }
 }
 
 /// Reads a message that the page posted; `None` for anything else.
@@ -82,6 +205,17 @@ pub(crate) fn parse_message(text: &str) -> Option<PageMessage> {
         "ready" => Some(PageMessage::Ready),
         "retry" | "restart" => Some(PageMessage::Retry(field("nonce").map(str::to_owned))),
         "title" => Some(PageMessage::Title(field("title")?.to_owned())),
+        "live-start" => Some(PageMessage::LiveStart(
+            field("project")
+                .filter(|project| !project.is_empty())
+                .map(str::to_owned),
+        )),
+        "live-retry" => Some(PageMessage::LiveRetry),
+        "live-switch" => Some(PageMessage::LiveSwitch(
+            field("project")
+                .filter(|project| !project.is_empty())?
+                .to_owned(),
+        )),
         "key" if flag("meta") => {
             let stroke = stroke_of(
                 field("key").unwrap_or(""),
@@ -101,7 +235,8 @@ pub(crate) fn parse_message(text: &str) -> Option<PageMessage> {
 /// send only its own messages:
 ///
 /// - the canvas page, from exactly `server` (`http://127.0.0.1:<port>` of the running server):
-///   `ready`, `title` and `key`;
+///   `ready`, `title`, `key`, and `live-start`, `live-retry` and `live-switch` (B33: a live frame
+///   is an `<iframe>` of the dev server, so it never counts);
 /// - Meru's own pages (`page_nonce` is the nonce of the one shown now): `retry` and `restart`,
 ///   with that nonce. They are HTML strings without a base address, so their origin is opaque
 ///   (empty), as it is for a sandboxed frame: the nonce is what tells them apart.
@@ -119,9 +254,12 @@ pub(crate) fn accepts(
             from.origin.is_empty()
                 && page_nonce.is_some_and(|page| !page.is_empty() && nonce.as_deref() == Some(page))
         }
-        PageMessage::Ready | PageMessage::Title(_) | PageMessage::Key(_) => {
-            server.is_some_and(|server| from.origin == server)
-        }
+        PageMessage::Ready
+        | PageMessage::Title(_)
+        | PageMessage::Key(_)
+        | PageMessage::LiveStart(_)
+        | PageMessage::LiveRetry
+        | PageMessage::LiveSwitch(_) => server.is_some_and(|server| from.origin == server),
     }
 }
 
@@ -496,6 +634,8 @@ pub(crate) enum Followup {
     Remember(PathBuf, String),
     /// A ⌘ key or a menu command while the canvas was in front.
     Route(Route),
+    /// The page asks for the design session of the code window of the canvas (sprint 006a).
+    Live(LiveRequest),
 }
 
 /// The canvas window and its server.
@@ -524,6 +664,12 @@ pub(crate) struct Canvas {
     origin: Option<String>,
     /// The nonce of Meru's own page shown now; `None` while the canvas page is shown.
     page_nonce: Option<String>,
+    /// The live state last given to the page with `window.__meru.setLive`.
+    live_sent: Option<LiveState>,
+    /// The Svelte project that the page asked for last (`live-start`, `live-switch`).
+    live_wanted: Option<String>,
+    /// A `live-start` came while no code window had the project open: start when one does (B17).
+    live_waiting: bool,
     /// Test only: the window counts as open (tests have no window).
     #[cfg(test)]
     open_for_test: bool,
@@ -548,6 +694,9 @@ impl Canvas {
             frame: None,
             origin: None,
             page_nonce: None,
+            live_sent: None,
+            live_wanted: None,
+            live_waiting: false,
             #[cfg(test)]
             open_for_test: false,
         }
@@ -731,6 +880,7 @@ impl Canvas {
         self.window = Some(CanvasWindow { window, view });
         self.ready = false;
         self.mode_sent = None;
+        self.live_sent = None;
         self.shown = None;
         true
     }
@@ -851,6 +1001,10 @@ impl Canvas {
         self.ready = false;
         self.mode_sent = None;
         self.page_nonce = None;
+        // Another page (or canvas): it asks again for what it shows.
+        self.live_sent = None;
+        self.live_wanted = None;
+        self.live_waiting = false;
         #[cfg(target_os = "macos")]
         if let Some(open) = &mut self.window {
             open.view.clear_last_url();
@@ -890,8 +1044,20 @@ impl Canvas {
                 PageMessage::Ready => {
                     self.ready = true;
                     self.mode_sent = None;
+                    self.live_sent = None;
                     self.sync_mode();
                     None
+                }
+                PageMessage::LiveStart(project) => {
+                    if project.is_some() {
+                        self.live_wanted.clone_from(&project);
+                    }
+                    Some(Followup::Live(LiveRequest::Start(project)))
+                }
+                PageMessage::LiveRetry => Some(Followup::Live(LiveRequest::Retry)),
+                PageMessage::LiveSwitch(project) => {
+                    self.live_wanted = Some(project.clone());
+                    Some(Followup::Live(LiveRequest::Switch(project)))
                 }
                 // The window keeps "Canvas — <project>" (B17).
                 PageMessage::Title(_) => None,
@@ -1000,6 +1166,39 @@ impl Canvas {
         self.mode_sent = Some(look.dark);
     }
 
+    /// Whether the page said `ready`: it takes `window.__meru.setLive` now.
+    pub(crate) fn ready(&self) -> bool {
+        self.ready && self.is_open()
+    }
+
+    /// The Svelte project that the page asked for last.
+    pub(crate) fn live_wanted(&self) -> Option<&str> {
+        self.live_wanted.as_deref()
+    }
+
+    /// Notes that a `live-start` waits for a code window of the canvas's project (B17).
+    pub(crate) fn set_live_waiting(&mut self, waiting: bool) {
+        self.live_waiting = waiting;
+    }
+
+    /// Whether a `live-start` waited for a code window; it waits no more.
+    pub(crate) fn take_live_waiting(&mut self) -> bool {
+        std::mem::take(&mut self.live_waiting)
+    }
+
+    /// Gives the page the live state `state` (sprint 006a) once it is ready and when it changed,
+    /// as [`Self::sync_mode`] does for the look.
+    pub(crate) fn set_live(&mut self, state: LiveState) {
+        if !self.ready || self.live_sent.as_ref() == Some(&state) {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(open) = &self.window {
+            open.view.eval_js(&live_script(&state));
+        }
+        self.live_sent = Some(state);
+    }
+
     /// A window event of the canvas window; returns `true` when the window was closed.
     pub(crate) fn window_event(&mut self, event: &winit::event::WindowEvent) -> bool {
         use winit::event::WindowEvent;
@@ -1039,6 +1238,8 @@ impl Canvas {
         self.focused = false;
         self.shown = None;
         self.ready = false;
+        self.live_sent = None;
+        self.live_waiting = false;
         self.frame
     }
 
@@ -1098,6 +1299,19 @@ impl Canvas {
     pub(crate) fn mode_sent_for_test(&self) -> Option<bool> {
         self.mode_sent
     }
+
+    /// Test only: the live state last given to the page.
+    pub(crate) fn live_sent_for_test(&self) -> Option<&LiveState> {
+        self.live_sent.as_ref()
+    }
+}
+
+/// The script that gives the page the live state `state`. The JSON is a JavaScript object.
+pub(crate) fn live_script(state: &LiveState) -> String {
+    format!(
+        "window.__meru && window.__meru.setLive && window.__meru.setLive({})",
+        state.to_json()
+    )
 }
 
 /// The 0–1 RGB of `color` for `AppKit`.
@@ -1424,6 +1638,226 @@ mod tests {
         assert_eq!(canvas.page_nonce_for_test(), Some(nonce.as_str()));
         assert_eq!(canvas.event(restart(&nonce)), None);
         assert_ne!(canvas.page_nonce_for_test(), Some(nonce.as_str()));
+    }
+
+    /// Sprint 006a: the messages of the live frames parse.
+    #[test]
+    fn live_messages_parse() {
+        assert_eq!(
+            parse_message(r#"{"type":"live-start"}"#),
+            Some(PageMessage::LiveStart(None))
+        );
+        assert_eq!(
+            parse_message(r#"{"type":"live-start","project":"ui"}"#),
+            Some(PageMessage::LiveStart(Some("ui".to_owned())))
+        );
+        // An empty or a non-string project is no project.
+        assert_eq!(
+            parse_message(r#"{"type":"live-start","project":""}"#),
+            Some(PageMessage::LiveStart(None))
+        );
+        assert_eq!(
+            parse_message(r#"{"type":"live-start","project":3}"#),
+            Some(PageMessage::LiveStart(None))
+        );
+        assert_eq!(
+            parse_message(r#"{"type":"live-retry"}"#),
+            Some(PageMessage::LiveRetry)
+        );
+        assert_eq!(
+            parse_message(r#"{"type":"live-switch","project":"apps/fracta/ui"}"#),
+            Some(PageMessage::LiveSwitch("apps/fracta/ui".to_owned()))
+        );
+        // A switch names its project.
+        assert_eq!(parse_message(r#"{"type":"live-switch"}"#), None);
+        assert_eq!(
+            parse_message(r#"{"type":"live-switch","project":""}"#),
+            None
+        );
+        assert_eq!(parse_message(r#"{"type":"live-stop"}"#), None);
+    }
+
+    /// B33: a live frame is an `<iframe>` of the dev server inside the canvas page. Its messages
+    /// reach the handler with `main_frame: false`, and the dev server's origin is not the canvas
+    /// server's: neither counts. Only the canvas page itself may ask for the session.
+    #[test]
+    fn live_messages_come_only_from_the_canvas_page() {
+        let server = Some(SERVER);
+        let messages = [
+            PageMessage::LiveStart(None),
+            PageMessage::LiveStart(Some("ui".to_owned())),
+            PageMessage::LiveRetry,
+            PageMessage::LiveSwitch("ui".to_owned()),
+        ];
+        for message in &messages {
+            assert!(
+                accepts(message, &from(true, SERVER), server, None),
+                "{message:?}"
+            );
+            // A frame inside the canvas: a live frame, or the HTML of a static frame.
+            for origin in [SERVER, "http://localhost:5173", ""] {
+                assert!(
+                    !accepts(message, &from(false, origin), server, None),
+                    "{message:?} from an inner frame of {origin}"
+                );
+            }
+            // Another origin as the main frame, also the dev server's.
+            for origin in ["http://localhost:5173", "http://127.0.0.1:52012", ""] {
+                assert!(
+                    !accepts(message, &from(true, origin), server, Some("n1")),
+                    "{message:?} from {origin}"
+                );
+            }
+            // No server running, and Meru's own pages (opaque origin, with their nonce).
+            assert!(!accepts(message, &from(true, SERVER), None, None));
+            assert!(!accepts(message, &from(true, ""), None, Some("n1")));
+        }
+
+        // The canvas window passes on only what it accepts.
+        let mut canvas = Canvas::new(None);
+        canvas.set_server_origin_for_test(SERVER);
+        let start = |main_frame: bool, origin: &str| {
+            CanvasEvent::Message(
+                r#"{"type":"live-start","project":"ui"}"#.to_owned(),
+                from(main_frame, origin),
+            )
+        };
+        assert_eq!(canvas.event(start(false, "http://localhost:5173")), None);
+        assert_eq!(canvas.event(start(true, "http://localhost:5173")), None);
+        assert_eq!(canvas.live_wanted(), None);
+        assert_eq!(
+            canvas.event(start(true, SERVER)),
+            Some(Followup::Live(LiveRequest::Start(Some("ui".to_owned()))))
+        );
+        assert_eq!(canvas.live_wanted(), Some("ui"));
+        let message = |text: &str| CanvasEvent::Message(text.to_owned(), from(true, SERVER));
+        assert_eq!(
+            canvas.event(message(r#"{"type":"live-retry"}"#)),
+            Some(Followup::Live(LiveRequest::Retry))
+        );
+        assert_eq!(
+            canvas.event(message(r#"{"type":"live-switch","project":"site"}"#)),
+            Some(Followup::Live(LiveRequest::Switch("site".to_owned())))
+        );
+        assert_eq!(canvas.live_wanted(), Some("site"));
+        // A start without a project keeps the project that the page asked for.
+        assert_eq!(
+            canvas.event(message(r#"{"type":"live-start"}"#)),
+            Some(Followup::Live(LiveRequest::Start(None)))
+        );
+        assert_eq!(canvas.live_wanted(), Some("site"));
+    }
+
+    /// The state that `window.__meru.setLive` gets: the names of the contract, `null` for what
+    /// is not known, and the page gets it once it is ready and again only when it changed.
+    #[test]
+    fn live_state_has_the_contract_shape() {
+        let state = LiveState {
+            state: LiveStatus::Live,
+            project: Some("ui".to_owned()),
+            wanted_project: Some("ui".to_owned()),
+            origin: Some("http://localhost:5199".to_owned()),
+            pages: vec![
+                LivePage {
+                    route: "/".to_owned(),
+                    dynamic: false,
+                    file: Some("src/routes/+page.svelte".to_owned()),
+                },
+                LivePage {
+                    route: "/blog/[slug]".to_owned(),
+                    dynamic: true,
+                    file: None,
+                },
+            ],
+            components: vec![LiveComponent {
+                name: "Button".to_owned(),
+                file: "src/lib/components/button/ButtonRoot.svelte".to_owned(),
+                folder: Some("button".to_owned()),
+            }],
+            error: None,
+        };
+        assert_eq!(
+            state.to_json(),
+            serde_json::json!({
+                "state": "live",
+                "project": "ui",
+                "wantedProject": "ui",
+                "origin": "http://localhost:5199",
+                "pages": [
+                    { "route": "/", "dynamic": false, "file": "src/routes/+page.svelte" },
+                    { "route": "/blog/[slug]", "dynamic": true, "file": null },
+                ],
+                "components": [{
+                    "name": "Button",
+                    "file": "src/lib/components/button/ButtonRoot.svelte",
+                    "folder": "button",
+                }],
+                "error": null,
+            })
+        );
+        let names: Vec<_> = [
+            LiveStatus::Idle,
+            LiveStatus::Starting,
+            LiveStatus::Live,
+            LiveStatus::Error,
+            LiveStatus::NoWindow,
+            LiveStatus::OtherProject,
+        ]
+        .map(LiveStatus::as_str)
+        .into();
+        assert_eq!(
+            names,
+            [
+                "idle",
+                "starting",
+                "live",
+                "error",
+                "no-window",
+                "other-project"
+            ]
+        );
+        assert_eq!(
+            LiveState::no_window(Some("ui")).to_json(),
+            serde_json::json!({
+                "state": "no-window", "project": null, "wantedProject": "ui", "origin": null,
+                "pages": [], "components": [], "error": null,
+            })
+        );
+        // The script calls the page's function with the object, and only where it exists.
+        let script = live_script(&state);
+        assert!(
+            script
+                .starts_with("window.__meru && window.__meru.setLive && window.__meru.setLive({\""),
+            "{script}"
+        );
+        assert!(script.ends_with("})"), "{script}");
+        let json = &script[script.find('(').unwrap() + 1..script.len() - 1];
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(json).unwrap(),
+            state.to_json()
+        );
+
+        // Sent once the page is ready, and again only after a change.
+        let mut canvas = Canvas::new(None);
+        canvas.set_open_for_test(true);
+        canvas.set_server_origin_for_test(SERVER);
+        canvas.set_live(state.clone());
+        assert_eq!(canvas.live_sent_for_test(), None);
+        let ready = CanvasEvent::Message(r#"{"type":"ready"}"#.to_owned(), from(true, SERVER));
+        assert_eq!(canvas.event(ready), None);
+        canvas.set_live(state.clone());
+        assert_eq!(canvas.live_sent_for_test(), Some(&state));
+        let starting = LiveState {
+            state: LiveStatus::Starting,
+            origin: None,
+            ..state.clone()
+        };
+        canvas.set_live(starting.clone());
+        assert_eq!(canvas.live_sent_for_test(), Some(&starting));
+        // A page that says `ready` again (a reload) gets the state again.
+        let ready = CanvasEvent::Message(r#"{"type":"ready"}"#.to_owned(), from(true, SERVER));
+        assert_eq!(canvas.event(ready), None);
+        assert_eq!(canvas.live_sent_for_test(), None);
     }
 
     // The interface language is the process's (other tests read it): compare with the catalog.
