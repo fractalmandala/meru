@@ -999,6 +999,21 @@ pub(in crate::view) fn tooltip(app: &App) -> Option<(Rect, String)> {
             let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
             Some((rect, with_key(t!("cmd-settings"), Some(Action::Settings))))
         }
+        Hover::Status(item @ crate::app::StatusItem::CanvasServer) => {
+            let rect = app.hits.status.iter().find(|(_, i)| *i == item)?.0;
+            let tip = match app.canvas_server_state()? {
+                crate::app::design::CanvasServerState::Running => {
+                    t!("canvas-dev-server-running").to_owned()
+                }
+                crate::app::design::CanvasServerState::Idle { minutes } => {
+                    t!("canvas-dev-server-idle", minutes = minutes)
+                }
+                crate::app::design::CanvasServerState::Stopped => {
+                    t!("canvas-dev-server-stopped").to_owned()
+                }
+            };
+            Some((rect, tip))
+        }
         Hover::PickerPart(part @ crate::app::PickerPart::ConfigureShortcut(_)) => {
             let rect = app.hits.picker_parts.iter().find(|(_, p)| *p == part)?.0;
             Some((rect, t!("settings-keys-edit").to_owned()))

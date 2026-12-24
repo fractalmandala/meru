@@ -708,3 +708,6 @@ canvas-stopped-body = Your work is safe: the canvas saves each change as it happ
 canvas-restart = Restart
 canvas-log-heading = Last lines of the canvas server
 canvas-unavailable = The canvas is not available in this window.
+canvas-dev-server-running = Canvas dev server running: click to stop
+canvas-dev-server-stopped = Canvas dev server stopped
+canvas-dev-server-idle = idle, stops in { $minutes } min

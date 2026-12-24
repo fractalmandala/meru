@@ -5,6 +5,7 @@ mod edits;
 mod inspector;
 mod live;
 
+pub(crate) use live::CanvasServerState;
 pub(crate) use inspector::{
     is_boolean_prop, is_internal_prop, live_prop_bool, live_prop_options, live_prop_value,
 };
@@ -818,6 +819,13 @@ pub struct DesignState {
     /// `scheme://host:port` of the dev server that last answered `dev.start` for the open
     /// project: live frames keep it while Design view starts another target on it.
     pub(crate) dev_origin: Option<String>,
+    /// When the canvas window was last open for this project while the dev server ran; `None`
+    /// while the canvas is open or the session is not running. The idle timeout (sprint 006a,
+    /// B23b) stops the session after `canvas.idleStopMinutes` of this.
+    pub(crate) canvas_idle_since: Option<Instant>,
+    /// The user stopped the dev server with the footer light (or the idle timeout did): the
+    /// light stays grey until a new session starts.
+    pub(crate) dev_server_stopped: bool,
     /// Cleared when [`Self::client`] is dropped: the events of a dropped daemon, its exit above
     /// all, are dropped too, so that they do not end the session that replaced it (Retry).
     client_current: Option<Arc<std::sync::atomic::AtomicBool>>,
@@ -883,6 +891,8 @@ impl DesignState {
             target_menu_id: 0,
             started_for_canvas: false,
             dev_origin: None,
+            canvas_idle_since: None,
+            dev_server_stopped: false,
             client_current: None,
             #[cfg(test)]
             test_events: None,
@@ -914,6 +924,7 @@ impl DesignState {
         }
         self.client = None;
         self.started_for_canvas = false;
+        self.canvas_idle_since = None;
         self.project_root = None;
         self.follow_attempt = None;
         self.clear_project_state();
@@ -1184,6 +1195,7 @@ impl App {
                         self.design.pending_project_open = Some(id);
                         self.design.client = Some(client);
                         self.design.client_current = Some(current);
+                        self.design.dev_server_stopped = false;
                         self.seed_design_doc_revisions();
                     }
                     Err(err) => {

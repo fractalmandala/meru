@@ -428,8 +428,34 @@ const LATEX: &[Field] = &[
 /// `update` 一节。
 const UPDATE: &[Field] = &[bool_field!("autoCheck", update_auto_check)];
 
-/// `canvas` 一节 (sprint 005): where the personal Doop is.
-const CANVAS: &[Field] = &[string_field!("doopPath", canvas_doop_path)];
+/// `canvas` 一节 (sprint 005): where the personal Doop is, and how long the dev server idles
+/// (sprint 006a).
+const CANVAS: &[Field] = &[
+    string_field!("doopPath", canvas_doop_path),
+    Field {
+        key: "idleStopMinutes",
+        hint: Hint::Number,
+        read: |config, value, name, problems| {
+            let label = t!("config-label-canvas-idle-stop");
+            let range = Config::CANVAS_IDLE_STOP_RANGE;
+            config.canvas_idle_stop_minutes = read_number(value, name, range, label, problems)
+                .filter(|v| {
+                    let whole = v.fract() == 0.0;
+                    if !whole {
+                        let value = v.to_string();
+                        problems.with_value(t!("config-not-integer", name = name, value = value));
+                    }
+                    whole
+                })
+                .map(|v| v as u32)
+        },
+        write: |config| {
+            config
+                .canvas_idle_stop_minutes
+                .map(|m| Json::Number(f64::from(m)))
+        },
+    },
+];
 
 /// `vim` 一节。
 const VIM: &[Field] = &[

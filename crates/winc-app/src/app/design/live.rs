@@ -7,6 +7,7 @@
 //! one dev server for each code window, also in Code mode.
 
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use super::{AppMode, DesignStatus, is_svelte_project_dir};
 use crate::app::App;
@@ -22,6 +23,29 @@ pub(crate) fn url_origin(url: &str) -> String {
         .find(['/', '?', '#'])
         .map_or(url.len(), |i| scheme_end + 3 + i);
     url[..end].to_owned()
+}
+
+/// The minutes left before the idle timeout stops the session, rounded up: `minutes` minus the
+/// whole minutes that have passed since `since`. `0` when the timeout is off.
+fn idle_minutes_left(since: Instant, now: Instant, minutes: u64) -> u64 {
+    if minutes == 0 {
+        return 0;
+    }
+    let total = minutes.saturating_mul(60);
+    let elapsed = now.saturating_duration_since(since).as_secs();
+    total.saturating_sub(elapsed).div_ceil(60)
+}
+
+/// The footer light of a code window's design session (sprint 006a, B23a/B23b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CanvasServerState {
+    /// The dev server runs; the light is green.
+    Running,
+    /// The dev server does not run; the light is grey.
+    Stopped,
+    /// The dev server runs but no canvas window is open for this project; it stops in `minutes`
+    /// minutes.
+    Idle { minutes: u64 },
 }
 
 /// `project`, a Svelte project as the page names it (relative to the open folder `root`, `.` for
@@ -199,16 +223,86 @@ impl App {
         self.request_redraw();
     }
 
-    /// The canvas window closed: stops the session when the canvas started it and Design mode
-    /// does not use it (B23). Returns whether it stopped.
-    pub(crate) fn canvas_closed_stop(&mut self) -> bool {
-        if !self.design.started_for_canvas || self.design.mode == AppMode::Design {
+    /// `canvas.idleStopMinutes` with its default of 15 minutes; 0 means never.
+    pub(crate) fn canvas_idle_minutes(&self) -> u64 {
+        u64::from(self.config.canvas_idle_stop_minutes.unwrap_or(15))
+    }
+
+    /// Whether the canvas window is open and shows this window's project.
+    pub(crate) fn canvas_open_for_me(&self) -> bool {
+        let shared = &self.link.shared;
+        if !shared.canvas_open() {
             return false;
         }
+        let Some(project) = self.canvas_project() else {
+            return false;
+        };
+        let real = |p: &Path| winc_config::files::canonicalize(p).ok();
+        shared.canvas_project().is_some_and(|shown| {
+            shown == project
+                || match (real(&shown), real(&project)) {
+                    (Some(a), Some(b)) => a == b,
+                    _ => false,
+                }
+        })
+    }
+
+    /// Whether this window's design session runs a dev server now.
+    pub(crate) fn canvas_server_running(&self) -> bool {
+        matches!(self.design.status, DesignStatus::Live { .. }) || self.design.dev_origin.is_some()
+    }
+
+    /// The footer light of this window's design session; `None` when there is nothing to show.
+    pub(crate) fn canvas_server_state(&self) -> Option<CanvasServerState> {
+        if self.design.dev_server_stopped {
+            return Some(CanvasServerState::Stopped);
+        }
+        if self.design.client.is_none() || !self.canvas_server_running() {
+            return None;
+        }
+        if let Some(since) = self.design.canvas_idle_since {
+            let minutes = self.canvas_idle_minutes();
+            let left = idle_minutes_left(since, Instant::now(), minutes);
+            if left > 0 {
+                return Some(CanvasServerState::Idle { minutes: left });
+            }
+        }
+        Some(CanvasServerState::Running)
+    }
+
+    /// The idle timeout check (sprint 006a, B23b): when the dev server runs and no canvas window
+    /// is open for this project, the session stops after `canvas.idleStopMinutes`. Returns the
+    /// next deadline so the event loop wakes in time, if there is one.
+    pub(crate) fn canvas_idle_tick(&mut self, now: Instant) -> Option<Instant> {
+        if self.design.client.is_none() || !self.canvas_server_running() {
+            self.design.canvas_idle_since = None;
+            return None;
+        }
+        if self.canvas_open_for_me() {
+            self.design.canvas_idle_since = None;
+            return None;
+        }
+        let minutes = self.canvas_idle_minutes();
+        if minutes == 0 {
+            self.design.canvas_idle_since = None;
+            return None;
+        }
+        let since = *self.design.canvas_idle_since.get_or_insert(now);
+        let deadline = since + Duration::from_secs(minutes * 60);
+        if now >= deadline {
+            self.stop_canvas_server();
+            return None;
+        }
+        Some(deadline)
+    }
+
+    /// Stops this window's design session (the dev server and its daemon), as the footer light's
+    /// click does (B23a); the light stays grey until a new session starts.
+    pub(crate) fn stop_canvas_server(&mut self) {
         self.design.reset_session();
+        self.design.dev_server_stopped = true;
         self.sync_design_webview();
         self.request_redraw();
-        true
     }
 }
 
@@ -535,15 +629,27 @@ mod tests {
         assert_eq!(sent(&winc).state, LiveStatus::Starting);
         assert!(winc.app(other).design.client.is_none());
 
-        // B23: the canvas closes; the session that it started stops.
+        // B23: the canvas closes; the session that it started keeps running — it belongs to the
+        // project, not to the canvas, so the live frames come back at once.
         winc.close_canvas_for_test();
-        assert!(winc.app(key).design.client.is_none());
-        assert!(!winc.app(key).design.started_for_canvas);
-        assert_eq!(winc.app(key).design.status, DesignStatus::Idle);
+        assert!(winc.app(key).design.client.is_some());
+        assert!(winc.app(key).design.started_for_canvas);
 
-        // B33: a live frame (an inner frame of the dev server) cannot start the session.
+        // The canvas opens again: the session is still there.
         open_canvas(&mut winc);
-        assert_eq!(sent(&winc).state, LiveStatus::Idle);
+        assert_ne!(sent(&winc).state, LiveStatus::Idle);
+        assert!(winc.app(key).design.client.is_some());
+
+        // B23a: the footer light stops the session; the light turns grey.
+        winc.app(key).stop_canvas_server();
+        assert!(winc.app(key).design.client.is_none());
+        assert!(winc.app(key).design.dev_server_stopped);
+        assert_eq!(
+            winc.app(key).canvas_server_state(),
+            Some(CanvasServerState::Stopped)
+        );
+
+        // B33: a live frame (an inner frame of the dev server) cannot start the session again.
         for (main_frame, origin) in [
             (false, "http://localhost:5173"),
             (true, "http://localhost:5173"),
@@ -556,29 +662,99 @@ mod tests {
                 "{main_frame} {origin}"
             );
         }
-        assert_eq!(sent(&winc).state, LiveStatus::Idle);
+        assert_eq!(
+            winc.app(key).canvas_server_state(),
+            Some(CanvasServerState::Stopped)
+        );
 
-        // Started for the canvas, then the window goes to Design mode: closing keeps it.
-        winc.canvas_event_for_test(message(r#"{"type":"live-start"}"#, true, SERVER));
-        assert!(winc.app(key).design.started_for_canvas);
-        winc.app(key).design.mode = AppMode::Design;
-        winc.close_canvas_for_test();
-        assert!(winc.app(key).design.client.is_some());
-
-        // A session that Design mode started is not the canvas's, also back in Code mode.
-        winc.app(key).design.reset_session();
-        winc.app(key).ensure_design_session();
-        assert!(winc.app(key).design.client.is_some());
-        open_canvas(&mut winc);
-        winc.canvas_event_for_test(message(r#"{"type":"live-start"}"#, true, SERVER));
-        assert!(!winc.app(key).design.started_for_canvas);
-        winc.app(key).design.mode = AppMode::Code;
-        winc.close_canvas_for_test();
-        assert!(winc.app(key).design.client.is_some());
-
-        winc.app(key).design.reset_session();
         drop(winc);
         #[allow(clippy::disallowed_methods, reason = "a local test folder")]
         let _ = std::fs::remove_dir_all(&elsewhere);
+    }
+
+    /// `idle_minutes_left` rounds up and honors a timeout of 0 (never).
+    #[test]
+    fn idle_minutes_left_rounds_up_and_honors_zero() {
+        let base = Instant::now();
+        assert_eq!(idle_minutes_left(base, base, 15), 15);
+        assert_eq!(
+            idle_minutes_left(base, base + Duration::from_secs(1), 15),
+            15
+        );
+        assert_eq!(
+            idle_minutes_left(base, base + Duration::from_secs(60), 15),
+            14
+        );
+        assert_eq!(
+            idle_minutes_left(base, base + Duration::from_secs(61), 15),
+            14
+        );
+        assert_eq!(
+            idle_minutes_left(base, base + Duration::from_secs(15 * 60), 15),
+            0
+        );
+        assert_eq!(
+            idle_minutes_left(base, base + Duration::from_secs(10), 0),
+            0
+        );
+    }
+
+    /// `canvas.idleStopMinutes` defaults to 15 and 0 means never.
+    #[test]
+    fn canvas_idle_minutes_uses_the_default_and_zero_means_never() {
+        let rta = rta_ui();
+        let (mut app, _events) = window_on(&rta);
+        assert_eq!(app.canvas_idle_minutes(), 15);
+        app.config.canvas_idle_stop_minutes = Some(0);
+        assert_eq!(app.canvas_idle_minutes(), 0);
+        app.config.canvas_idle_stop_minutes = Some(3);
+        assert_eq!(app.canvas_idle_minutes(), 3);
+    }
+
+    /// B23b: the idle timeout stops the session after a small configured value with no canvas
+    /// window open for this project, and the footer light shows the countdown while it waits.
+    #[test]
+    fn idle_timeout_stops_the_session_after_the_configured_minutes() {
+        let _one = REAL_DAEMON
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let rta = rta_ui();
+        let (mut app, events) = window_on(&rta);
+        app.config.canvas_idle_stop_minutes = Some(1);
+
+        app.canvas_live_start(None);
+        pump(&mut app, &events, "the dev server", |app| {
+            state(app).state == LiveStatus::Live
+        });
+        assert!(app.design.client.is_some());
+        assert!(app.canvas_server_running());
+
+        // No canvas window is open for this project (the shared state is empty in a test): the
+        // first tick starts the countdown and the light shows it.
+        let now = Instant::now();
+        assert!(app.canvas_idle_tick(now).is_some());
+        assert!(app.design.canvas_idle_since.is_some());
+        assert!(matches!(
+            app.canvas_server_state(),
+            Some(CanvasServerState::Idle { .. })
+        ));
+
+        // Before the minute is up the session keeps running.
+        assert!(
+            app.canvas_idle_tick(now + Duration::from_secs(59))
+                .is_some()
+        );
+        assert!(app.design.client.is_some());
+
+        // After the minute it stops, and the light turns grey.
+        assert!(
+            app.canvas_idle_tick(now + Duration::from_secs(60))
+                .is_none()
+        );
+        assert!(app.design.client.is_none());
+        assert!(app.design.dev_server_stopped);
+        assert_eq!(app.canvas_server_state(), Some(CanvasServerState::Stopped));
+
+        drop(app);
     }
 }

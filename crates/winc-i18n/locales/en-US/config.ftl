@@ -105,6 +105,7 @@ config-label-ai-timeout = model response timeout in seconds
 config-label-lsp-initialize-timeout = language server initialization timeout in seconds
 config-label-lines = line count
 config-label-contrast = contrast
+config-label-canvas-idle-stop = minutes with no canvas window before the dev server stops
 
 config-plugin-invalid = Invalid plugin field: { $field }
 config-plugin-entry = { $field }[{ $index }]: { $reason }

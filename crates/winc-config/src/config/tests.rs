@@ -39,6 +39,29 @@ fn canvas_doop_path_reads_and_writes() {
     assert!(!Config::default().to_json().contains("canvas"));
 }
 
+/// `canvas.idleStopMinutes` (sprint 006a): minutes before the dev server stops when no canvas
+/// window is open; 0 means never. Read and write round-trips, and a bad value is rejected.
+#[test]
+fn canvas_idle_stop_minutes_reads_and_writes() {
+    let (config, problems) = Config::parse(r#"{"canvas":{"idleStopMinutes":3}}"#);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(config.canvas_idle_stop_minutes, Some(3));
+    assert!(config.to_json().contains("idleStopMinutes"));
+    assert_eq!(Config::parse(&config.to_json()).0, config);
+    // 0 means never.
+    let (config, problems) = Config::parse(r#"{"canvas":{"idleStopMinutes":0}}"#);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(config.canvas_idle_stop_minutes, Some(0));
+    // Out of range or not an integer is rejected.
+    let (config, problems) = Config::parse(r#"{"canvas":{"idleStopMinutes":-1}}"#);
+    assert_eq!(config.canvas_idle_stop_minutes, None);
+    assert!(!problems.is_empty());
+    let (config, problems) = Config::parse(r#"{"canvas":{"idleStopMinutes":2.5}}"#);
+    assert_eq!(config.canvas_idle_stop_minutes, None);
+    assert!(!problems.is_empty());
+    assert!(!Config::default().to_json().contains("canvas"));
+}
+
 /// `appIcon` 读各个款式的写法，不认识的报告并忽略。
 #[test]
 fn app_icon_reads_its_keys_and_reports_unknown_ones() {

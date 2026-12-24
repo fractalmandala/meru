@@ -1082,6 +1082,7 @@ impl App {
         earliest(&mut wake, self.auto_save_tick(now));
         earliest(&mut wake, self.tools_tick(now));
         earliest(&mut wake, self.design_draft_tick(now));
+        earliest(&mut wake, self.canvas_idle_tick(now));
         let copying = self.copy_tick(now);
         earliest(&mut wake, copying);
         if self.git_trust_due() {

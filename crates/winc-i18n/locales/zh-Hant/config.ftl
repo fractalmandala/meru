@@ -105,6 +105,7 @@ config-label-ai-timeout = 等待模型回應的秒數
 config-label-lsp-initialize-timeout = 語言伺服器初始化逾時的秒數
 config-label-lines = 行數
 config-label-contrast = 對比度
+config-label-canvas-idle-stop = 無畫布視窗開啟多少分鐘後停止開發伺服器
 
 config-plugin-invalid = 外掛欄位無效：{ $field }
 config-plugin-entry = { $field }[{ $index }]：{ $reason }

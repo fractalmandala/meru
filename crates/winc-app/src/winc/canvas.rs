@@ -164,15 +164,10 @@ impl Winc {
 
     /// The canvas window has closed: remember that (B9). When it was the last window on screen
     /// and `editor.quitOnLastWindowClose` is on, Meru quits, as it does when the last code window
-    /// closes.
+    /// closes. The design session of the project keeps running (sprint 006a, B23): it belongs to
+    /// the project, not to the canvas, and its idle timeout (B23b) runs in the code window's tick.
     fn canvas_closed(&mut self) {
         self.remember_canvas_window(false);
-        // A design session that only the live frames used stops with them (B23).
-        if let Some(key) = self.canvas_live_window()
-            && let Some(app) = self.by_key(key)
-        {
-            app.canvas_closed_stop();
-        }
         self.refresh_shared();
         let shown = (self.windows.iter())
             .any(|slot| !slot.app.is_settings_window() && !slot.app.window.hidden);

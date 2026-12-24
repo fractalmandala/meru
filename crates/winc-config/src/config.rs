@@ -309,6 +309,11 @@ pub struct Config {
     /// The folder of the personal Doop that the canvas window runs (`canvas.doopPath`); unset,
     /// Meru looks for it itself (see `meru_canvas::resolve_doop_dir`).
     pub canvas_doop_path: Option<String>,
+    /// Minutes with no canvas window open for this project before the design session's dev
+    /// server stops (`canvas.idleStopMinutes`); `0` means never. Unset means 15 minutes.
+    ///
+    /// 可用范围见 [`Config::CANVAS_IDLE_STOP_RANGE`]。
+    pub canvas_idle_stop_minutes: Option<u32>,
     /// 在文件树里拖动文件或目录时是否先确认，默认为是。
     ///
     /// 提示框上勾选「不再询问」后写成 `false`。
@@ -1101,6 +1106,10 @@ impl Config {
     ///
     /// 上限 21 是 WCAG 对比度的最大值，即黑底白字之比。
     pub const CONTRAST_RANGE: std::ops::RangeInclusive<f32> = 0.0..=21.0;
+    /// `canvas.idleStopMinutes` 的合法范围（分钟，0 表示永不停止）。
+    ///
+    /// 上限 10080 是一周。
+    pub const CANVAS_IDLE_STOP_RANGE: std::ops::RangeInclusive<f32> = 0.0..=10_080.0;
 
     /// 读取用户级配置，返回配置和读取过程中发现的问题（可能有多条）。
     ///

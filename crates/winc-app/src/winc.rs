@@ -264,6 +264,9 @@ pub struct Shared {
     count: Cell<usize>,
     /// Whether the canvas window (sprint 005) is open; refreshed with `count`.
     canvas_open: Cell<bool>,
+    /// The project whose canvas the canvas window shows; `None` while the canvas window is
+    /// closed. Refreshed with `canvas_open` (sprint 006a, B23b).
+    canvas_project: RefCell<Option<PathBuf>>,
     requests: RefCell<Vec<Request>>,
     /// 文件树里剪切的各项：剪贴板里还是这些文件时，粘贴到文件树是把它们移过去（之后清掉）。
     ///
@@ -415,6 +418,12 @@ impl Shared {
     /// (`editor.quitOnLastWindowClose`).
     pub fn canvas_open(&self) -> bool {
         self.canvas_open.get()
+    }
+
+    /// The project whose canvas the canvas window shows; `None` while the canvas window is
+    /// closed.
+    pub fn canvas_project(&self) -> Option<PathBuf> {
+        self.canvas_project.borrow().clone()
     }
 
     /// 记录请求 `request`，由 [`Winc`] 在处理完当前事件后执行。
@@ -843,6 +852,12 @@ impl Winc {
             .count();
         self.shared.count.set(editors);
         self.shared.canvas_open.set(self.canvas.is_open());
+        let canvas_project = self
+            .canvas
+            .is_open()
+            .then(|| self.canvas.project().map(Path::to_path_buf))
+            .flatten();
+        *self.shared.canvas_project.borrow_mut() = canvas_project;
         let windows =
             || (self.windows.iter()).filter_map(|slot| Some((slot.key, slot.app.system_window()?)));
         let same = {

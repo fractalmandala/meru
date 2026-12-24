@@ -599,3 +599,6 @@ canvas-stopped-body = 你的作品是安全的：畫布會隨時儲存每一處�
 canvas-restart = 重新啟動
 canvas-log-heading = 畫布伺服器的最後幾行輸出
 canvas-unavailable = 此視窗中無法使用畫布。
+canvas-dev-server-running = 畫布開發伺服器正在執行：點擊停止
+canvas-dev-server-stopped = 畫布開發伺服器已停止
+canvas-dev-server-idle = 閒置，{ $minutes } 分鐘後停止
