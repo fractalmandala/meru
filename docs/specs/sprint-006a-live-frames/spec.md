@@ -54,7 +54,9 @@ The canvas window gets a new kind of frame, the live frame. A live frame shows o
 20. If the target of a live frame is gone (the page or the file was removed), the frame shows "This page or component is not in the project any more." The frame stays on the canvas until the user deletes it.
 21. A live frame can navigate inside the app (for example with a link). The frame's target does not change. Reload in the frame menu (B33) goes back to the target.
 22. Meru starts no design session for a canvas that has no live frame and for a picker that was never opened. This is the same rule as B2 of sprint 005.
-23. If Meru started the design session only for the canvas, and the code window is not in Design mode, Meru stops that session when the canvas window closes.
+23. The design session belongs to the project, not to the canvas. Closing the canvas window does not stop the dev server. The live frames come back at once when the canvas opens again.
+23a. The code window's footer strip shows a green light while the dev server of the project runs. Clicking the light stops the server. The light turns grey when it is stopped.
+23b. The server stops when Meru quits, and after an idle timeout: when no canvas window is open for 15 minutes, the light shows "idle, stops in N min" and the server stops. The timeout is a setting, and it can be turned off.
 24. The Vite error overlay on a page of the app in a live frame stays as design view has it. On the component harness page, the harness shows its own error card, and the Vite overlay is hidden there.
 
 #### Part C: Doop's own editing, the menu, and the rest
@@ -119,6 +121,7 @@ One shared server is chosen over a second server for the canvas. A second server
 
 ### Risks and mitigations
 
+- A dev server that keeps running with no canvas open uses memory and CPU. The idle timeout (B23b) limits this.
 - Each live frame runs a full copy of the app, with its own HMR connection. Many frames use memory. Doop already parks far-off frames without a reload. The live check uses four frames, and the report notes the memory use with eight.
 - Doop's storage can rewrite frame HTML (for example element ids). `parseLiveFrame` reads only the three `data-meru-*` attributes of the first element, and the server test makes sure that the marker survives a save and a restart.
 - A cross-origin iframe inside a scaled canvas in WebKit: the outline sizes of the bridge use `setZoom`, and the live check looks at all three widths.
