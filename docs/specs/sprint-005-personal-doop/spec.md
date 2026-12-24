@@ -104,6 +104,7 @@ Paths in `apps/doop` unless the path says otherwise. The copy is commit `b974eb1
 ### Changes during implementation
 
 - The Mode menu item "Toggle Code / Design" moves from ⇧⌘D to ⌥⇧⌘D. The Mode menu items have native key equivalents, and the menu bar takes them before Meru's keymap. With ⇧⌘D on that item, "Canvas: Open" (B7) can never run.
+- Decision (user, 2026-12-24): "Canvas: Open" uses ⌘Y, a Command key with one other key, instead of ⇧⌘D. ⌘Y is free in Meru's keymap, in macOS, and in the canvas page. "Toggle Code / Design" goes back to ⇧⌘D. The Mode menu gets a "Canvas" item with ⌘Y. The top bar pill becomes `Code | Design | Canvas`: a click on "Canvas" opens the canvas window, so the canvas is not keyboard-only. This replaces the key of B7 and the ⌥⇧⌘D change above. Commit: see `git log` for "feat: Canvas on ⌘Y and in the top bar pill".
 - B16 and B17 have no Rust test with a real `WKWebView`, because a `WKWebView` needs a window on the screen. A Rust test checks that Meru sends the mode when the page is ready and again on each change. A headless check runs the page in WebKit (Playwright) against a canvas server that Meru's own code starts (`crates/meru-canvas/examples/serve.rs`), and runs Meru's exact `setMode` script. The live check (L1 step 6) checks the real window.
 - The Edit menu items (Undo, Redo, Cut, Copy, Paste, Select All), when the user picks them with the pointer while the canvas window is in front, go to the `WKWebView` as the standard `AppKit` actions. The keys ⌘Z, ⌘C, ⌘V, ⌘X, and ⌘A go to the canvas page first (B10).
 

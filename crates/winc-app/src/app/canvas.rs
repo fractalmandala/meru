@@ -1107,7 +1107,7 @@ fn rgb(color: Color) -> (f64, f64, f64) {
 }
 
 impl App {
-    /// `Canvas: Open` (⇧⌘D): asks the application layer to open the canvas window for this
+    /// `Canvas: Open` (⌘Y): asks the application layer to open the canvas window for this
     /// window's project (B7, B12, B13).
     pub(in crate::app) fn open_canvas(&mut self) {
         self.link
@@ -1211,7 +1211,9 @@ mod tests {
     fn canvas_keys_route_to_meru() {
         keymap::install(keymap::Preset::VsCode, &keymap::Custom::default());
         let route = |spec: &str| route_stroke(stroke(spec));
-        assert_eq!(route("shift+cmd+d"), Route::Front);
+        assert_eq!(route("cmd+y"), Route::Front);
+        // ⇧⌘D is Toggle Code / Design, a Mode menu item: the menu bar runs it.
+        assert_eq!(route("shift+cmd+d"), Route::Menu(stroke("shift+cmd+d")));
         assert_eq!(route("cmd+w"), Route::Close);
         assert_eq!(route("cmd+`"), Route::NextWindow);
         assert_eq!(route("shift+cmd+`"), Route::NextWindow);

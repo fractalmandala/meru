@@ -292,6 +292,8 @@ pub(crate) enum DesignTargetChoice {
 pub enum DesignHit {
     /// `Code | Design` top-bar segmented pill.
     Mode(AppMode),
+    /// `Canvas` segment of the top-bar pill: opens the canvas window.
+    Canvas,
     /// `Page | Component` segmented toggle in the Design toolbar.
     SubMode(DesignSubMode),
     /// Route or component cycler pill in the Design toolbar.
@@ -360,6 +362,8 @@ pub struct DesignLayout {
     pub mode_code: Rect,
     /// `Design` segment rectangle inside [`Self::mode_switch`].
     pub mode_design: Rect,
+    /// `Canvas` segment rectangle inside [`Self::mode_switch`].
+    pub mode_canvas: Rect,
     /// Design toolbar strip at the top of the center area.
     pub toolbar: Rect,
     /// Left Layers tree rail below [`Self::toolbar`], if visible.
@@ -973,6 +977,9 @@ impl App {
 
         match hit {
             DesignHit::Mode(mode) => self.set_app_mode(mode),
+            DesignHit::Canvas => {
+                self.run_action(crate::keymap::Action::CanvasOpen);
+            }
             DesignHit::SubMode(sub_mode) => self.set_design_sub_mode(sub_mode),
             DesignHit::TargetSelector => self.open_design_target_menu(),
             DesignHit::Breakpoint(bp) => self.set_design_breakpoint(bp),
@@ -2310,12 +2317,14 @@ impl App {
         d.mode_switch = Rect::default();
         d.mode_code = Rect::default();
         d.mode_design = Rect::default();
+        d.mode_canvas = Rect::default();
 
         const CODE_W: f32 = 48.0;
         const DESIGN_W: f32 = 58.0;
+        const CANVAS_W: f32 = 58.0;
         const PILL_PAD: f32 = 2.0;
         const PILL_H: f32 = 24.0;
-        let total_w = CODE_W + DESIGN_W + 2.0 * PILL_PAD;
+        let total_w = CODE_W + DESIGN_W + CANVAS_W + 2.0 * PILL_PAD;
 
         // Reserve space at the right side of the tab bar if there is enough room.
         if l.tabs.w < total_w + TAB_GAP + 60.0 || l.tabs.h <= 0.0 {
@@ -2329,6 +2338,12 @@ impl App {
             d.mode_code.right(),
             y + PILL_PAD,
             DESIGN_W,
+            PILL_H - 2.0 * PILL_PAD,
+        );
+        d.mode_canvas = Rect::new(
+            d.mode_design.right(),
+            y + PILL_PAD,
+            CANVAS_W,
             PILL_H - 2.0 * PILL_PAD,
         );
         l.tabs.w = (l.tabs.w - (total_w + TAB_GAP)).max(0.0);

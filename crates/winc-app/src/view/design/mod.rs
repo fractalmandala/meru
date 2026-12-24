@@ -28,12 +28,13 @@ pub(in crate::view) fn draw_mode_switch(app: &mut App, frame: &mut Frame<'_>) {
     frame.rect_clipped(d.mode_switch, RADIUS_ROW, p.border, clip);
     frame.rect_clipped(d.mode_switch.inset(1.0, 1.0), RADIUS_ROW - 1.0, p.group_bg, clip);
 
-    for (mode, rect, text) in [
-        (AppMode::Code, d.mode_code, "Code"),
-        (AppMode::Design, d.mode_design, "Design"),
+    for (hit, rect, text) in [
+        (DesignHit::Mode(AppMode::Code), d.mode_code, "Code"),
+        (DesignHit::Mode(AppMode::Design), d.mode_design, "Design"),
+        // Opens the canvas window: an action, so it is never shown as the active segment.
+        (DesignHit::Canvas, d.mode_canvas, "Canvas"),
     ] {
-        let hit = DesignHit::Mode(mode);
-        let active = app.design.mode == mode;
+        let active = matches!(hit, DesignHit::Mode(mode) if app.design.mode == mode);
         let hovered = app.pointer.hover == Hover::Design(hit);
         if active {
             frame.rect_clipped(rect, RADIUS_ROW - 1.5, p.tab_fill, clip);

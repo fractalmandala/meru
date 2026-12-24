@@ -130,8 +130,8 @@ fn vscode_linux_navigation_and_f13_to_f24_parse_roundtrip() {
             "{spec} also belongs to {owners:?}"
         );
     }
-    // Sprint 005, B7: ⇧⌘D opens the canvas window and belongs to nothing else.
-    let canvas = parse_spec("shift+cmd+d").unwrap();
+    // Sprint 005, B7 (key changed by the user): ⌘Y opens the canvas window and belongs to nothing else.
+    let canvas = parse_spec("cmd+y").unwrap();
     assert_eq!(bindings_of(&mac_vs, Action::CanvasOpen), vec![canvas]);
     let owners: Vec<Action> = (mac_vs.iter())
         .filter(|b| (b.first, b.second) == canvas)

@@ -106,6 +106,7 @@ const TAG_STRIDE: isize = 100;
 const MODE_TAG_CODE: isize = 9000;
 const MODE_TAG_DESIGN: isize = 9001;
 const MODE_TAG_TOGGLE: isize = 9002;
+const MODE_TAG_CANVAS: isize = 9003;
 
 /// 建菜单时的状态：键位表、界面语言和各模块的开关；与上次相同时不重建。
 type Built = (usize, Locale, [bool; 4]);
@@ -246,17 +247,19 @@ impl App {
                         crate::macos::MOD_CONTROL | crate::macos::MOD_COMMAND,
                     )),
                 }),
+                Some(CommandItem {
+                    title: "Canvas".to_owned(),
+                    tag: MODE_TAG_CANVAS,
+                    // The same key as `CanvasOpen` in `keymap/presets.rs`.
+                    key: Some(("y".to_owned(), crate::macos::MOD_COMMAND)),
+                }),
                 None,
                 Some(CommandItem {
                     title: "Toggle Code / Design".to_owned(),
                     tag: MODE_TAG_TOGGLE,
-                    // `⇧⌘D` opens the canvas window (sprint 005, `CanvasOpen`); the toggle keeps
-                    // the D and adds `⌥`.
                     key: Some((
                         "d".to_owned(),
-                        crate::macos::MOD_OPTION
-                            | crate::macos::MOD_SHIFT
-                            | crate::macos::MOD_COMMAND,
+                        crate::macos::MOD_SHIFT | crate::macos::MOD_COMMAND,
                     )),
                 }),
             ],
@@ -282,7 +285,12 @@ impl App {
                 self.toggle_app_mode();
                 return;
             }
-            MODE_TAG_CODE | MODE_TAG_DESIGN | MODE_TAG_TOGGLE => return,
+            MODE_TAG_CANVAS if !modal => {
+                self.run_action(Action::CanvasOpen);
+                self.request_redraw();
+                return;
+            }
+            MODE_TAG_CODE | MODE_TAG_DESIGN | MODE_TAG_TOGGLE | MODE_TAG_CANVAS => return,
             _ => {}
         }
         if let Some(action) = command_menu_action(tag) {
