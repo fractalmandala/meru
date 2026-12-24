@@ -5,6 +5,7 @@
 //! 送回的按发出它的窗口（[`WindowKey`]），属于整个应用的事件交给当前窗口。每处理完一个事件，
 //! 本层统一办理跨窗口的事情：新建窗口、切到前台（[`Request`]）、同步设置、去掉关掉的窗口。
 
+mod canvas;
 mod plugin_runs;
 mod plugin_watch;
 mod quit;
@@ -141,6 +142,9 @@ pub enum Request {
     /// 文件树中拖动的各项 `.1` 此刻经过窗口 `.0`，`.2` 为是否按着 `⌥` 复制：该窗口标出落点。
     /// `.0` 为 `None` 时不在任何其他窗口上，之前经过的窗口不再标出落点。
     DragOver(Option<WindowKey>, Vec<PathBuf>, bool),
+    /// Open the canvas window for the project folder `.0` (`None`: no project, the canvas list),
+    /// or bring it to the front (sprint 005).
+    OpenCanvas(Option<PathBuf>),
     /// 在窗口 `.0` 上松开了文件树中拖动的各项 `.1`，`.2` 为是否按着 `⌥` 复制：由该窗口按落点
     /// 放下（见 [`App::drop_dragged_in`]）。
     DropOn(WindowKey, Vec<PathBuf>, bool),
@@ -469,6 +473,10 @@ pub struct Winc {
     dragged_over: Option<WindowKey>,
     /// 运行期间上一次记入状态文件的各窗口的目录，当前窗口的在最前（见 [`Winc::record_windows`]）。
     recorded_windows: Vec<PathBuf>,
+    /// The canvas window and its server (sprint 005); not a code window.
+    canvas: crate::app::canvas::Canvas,
+    /// Whether the start has looked at reopening the canvas window (see `restore_canvas`).
+    canvas_restored: bool,
 }
 
 impl Winc {
@@ -481,6 +489,8 @@ impl Winc {
     /// 窗口用的（没有时不能新建窗口）。
     pub fn new(proxy: Option<EventLoopProxy<Envelope>>, template: Option<Template>) -> Winc {
         Winc {
+            canvas: crate::app::canvas::Canvas::new(proxy.clone()),
+            canvas_restored: false,
             proxy,
             windows: Vec::new(),
             active: None,
@@ -908,6 +918,7 @@ impl Winc {
                 return;
             }
             if requests.is_empty() {
+                self.sync_canvas();
                 return;
             }
             for request in requests {
@@ -949,6 +960,7 @@ impl Winc {
                     Request::RestoreWindow(folder) => {
                         self.new_window(event_loop, Some(folder), None, false);
                     }
+                    Request::OpenCanvas(project) => self.open_canvas(event_loop, project),
                     Request::Focus(key, token) => {
                         if let Some(app) = self.by_key(key) {
                             if token.is_some() {
@@ -1354,12 +1366,17 @@ impl ApplicationHandler<Envelope> for Winc {
         for slot in &mut self.windows {
             slot.app.resumed(event_loop);
         }
+        self.restore_canvas();
         self.sync_plugin_watch();
         self.after_event(event_loop);
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, envelope: Envelope) {
         match envelope.event {
+            UserEvent::Canvas(event) => self.canvas_event(event),
+            // A menu command while the canvas window is in front runs for the canvas (B10, B11).
+            #[cfg(target_os = "macos")]
+            UserEvent::CommandMenu(tag) if self.canvas_menu_command(event_loop, tag) => {}
             UserEvent::Launched(launch, answer) => self.launched(event_loop, *launch, answer),
             UserEvent::Opened(targets) => self.opened(event_loop, &targets),
             // 程序坞菜单在别的应用位于前台时也能用，新建后还要把窗口切到前台。
@@ -1441,6 +1458,11 @@ impl ApplicationHandler<Envelope> for Winc {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self.canvas.window_id() == Some(id) {
+            self.canvas_window_event(&event);
+            self.after_event(event_loop);
+            return;
+        }
         let Some(key) = self.key_of(id) else {
             return;
         };
@@ -1485,6 +1507,8 @@ impl ApplicationHandler<Envelope> for Winc {
         if !self.left_screen {
             self.record_exit();
         }
+        // After `record_exit`: its own write of the state file is done, this one comes after it.
+        self.record_canvas_exit();
         winc_backend::remote::stop_port_forwards();
     }
 }

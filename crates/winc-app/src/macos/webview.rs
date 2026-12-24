@@ -2,6 +2,8 @@
 //!
 //! - 通过 [`WKUserContentController`] 注册名为 `meruSurface` 的脚本消息处理器，将前端
 //!   `window.webkit.messageHandlers.meruSurface.postMessage(...)` 发来的 JSON 字符串转发给 Rust。
+//!   The canvas window (sprint 005) uses the same host with the handler `meruCanvas`
+//!   ([`DesignWebView::with_handler`]) and fills its whole window ([`DesignWebView::fill`]).
 //! - [`MeruScriptMessageHandler`] 只持有回调状态的共享指针，不持有 `WKWebView` 或 [`DesignWebView`]，
 //!   避免引用环。
 //! - [`DesignWebView::drop`] 会立即使回调失效，并确保在主线程上注销消息处理器、停止加载并将视图
@@ -22,6 +24,10 @@ use super::files::{ns_string, rust_string};
 
 /// 注册到 `WKUserContentController` 的消息处理器名称。
 const HANDLER_NAME: &str = "meruSurface";
+
+/// The `NSWindow` identifier of the canvas window: menu code that must treat that window apart
+/// asks [`is_canvas_window`].
+const CANVAS_WINDOW_ID: &str = "dev.fractaldesign.meru.canvas";
 
 /// 从 `WebView` 发往 Rust 的消息回调类型。
 type MessageCallback = Box<dyn Fn(String) + Send + 'static>;
@@ -77,6 +83,8 @@ pub struct DesignWebView {
     controller: Option<Retained<AnyObject>>,
     handler: Option<Retained<MeruScriptMessageHandler>>,
     state: Arc<CallbackState>,
+    /// The script message handler name (`meruSurface` or `meruCanvas`).
+    handler_name: &'static str,
     visible: bool,
     last_rect: Option<CGRect>,
     last_url: Option<String>,
@@ -87,13 +95,25 @@ impl DesignWebView {
     ///
     /// 只能在主线程调用；窗口不是 `AppKit` 窗口或 `WebKit` 不可用时返回 `None`。
     pub fn new(window: &Window, on_message: impl Fn(String) + Send + 'static) -> Option<Self> {
+        Self::with_handler(window, HANDLER_NAME, on_message)
+    }
+
+    /// Like [`Self::new`], with the script message handler `handler_name`
+    /// (`window.webkit.messageHandlers.<handler_name>`).
+    ///
+    /// Main thread only; `None` when the window is not an `AppKit` window or `WebKit` is missing.
+    pub fn with_handler(
+        window: &Window,
+        handler_name: &'static str,
+        on_message: impl Fn(String) + Send + 'static,
+    ) -> Option<Self> {
         let content_view = super::ns_view(window)?;
         ensure_webkit_loaded();
 
         let config_cls = AnyClass::get(c"WKWebViewConfiguration")?;
         let controller_cls = AnyClass::get(c"WKUserContentController")?;
         let webview_cls = AnyClass::get(c"WKWebView")?;
-        let handler_name = ns_string(HANDLER_NAME)?;
+        let handler_ns = ns_string(handler_name)?;
 
         let state = Arc::new(CallbackState {
             closed: AtomicBool::new(false),
@@ -114,7 +134,7 @@ impl DesignWebView {
             let () = msg_send![
                 &*controller,
                 addScriptMessageHandler: &*handler,
-                name: &*handler_name
+                name: &*handler_ns
             ];
             let () = msg_send![&*config, setUserContentController: &*controller];
 
@@ -136,6 +156,7 @@ impl DesignWebView {
                 controller: Some(controller),
                 handler: Some(handler),
                 state,
+                handler_name,
                 visible: false,
                 last_rect: None,
                 last_url: None,
@@ -187,6 +208,60 @@ impl DesignWebView {
             }
             let () = msg_send![webview, setFrame: frame];
             self.last_rect = Some(frame);
+        }
+    }
+
+    /// Makes the `WKWebView` fill the content view of `window` and follow its size (autoresizing
+    /// width and height). Main thread only.
+    pub fn fill(&mut self, window: &Window) {
+        /// `NSViewWidthSizable | NSViewHeightSizable`.
+        const FLEXIBLE: usize = 2 | 16;
+        let Some(webview) = self.webview.as_deref() else {
+            return;
+        };
+        let Some(content_view) = super::ns_view(window) else {
+            return;
+        };
+        // SAFETY: `content_view` and `webview` belong to the live window on the main thread;
+        // `bounds`, `setFrame:` and `setAutoresizingMask:` are public `NSView` methods.
+        unsafe {
+            let bounds: CGRect = msg_send![content_view, bounds];
+            let () = msg_send![webview, setFrame: bounds];
+            let () = msg_send![webview, setAutoresizingMask: FLEXIBLE];
+            self.last_rect = Some(bounds);
+        }
+    }
+
+    /// Shows the HTML page `html` (no base address: the page loads nothing else). A later
+    /// [`Self::load_url`] loads even the address it loaded before. Main thread only.
+    pub fn load_html(&mut self, html: &str) {
+        let Some(webview) = self.webview.as_deref() else {
+            return;
+        };
+        let Some(html) = ns_string(html) else {
+            return;
+        };
+        self.last_url = None;
+        // SAFETY: `webview` is a live `WKWebView`; `loadHTMLString:baseURL:` is public and takes a
+        // nil base address. Main thread.
+        unsafe {
+            let _: *mut AnyObject = msg_send![
+                webview,
+                loadHTMLString: &*html,
+                baseURL: std::ptr::null::<AnyObject>()
+            ];
+        }
+    }
+
+    /// Gives the keyboard to the `WKWebView`. Main thread only.
+    pub fn focus(&self, window: &Window) {
+        let (Some(webview), Some(ns_window)) = (self.webview.as_deref(), super::ns_window(window))
+        else {
+            return;
+        };
+        // SAFETY: both objects are live on the main thread; `makeFirstResponder:` is public.
+        unsafe {
+            let _: Bool = msg_send![ns_window, makeFirstResponder: webview];
         }
     }
 
@@ -335,16 +410,18 @@ impl Drop for DesignWebView {
         };
         let controller = self.controller.take();
         let handler = self.handler.take();
+        let name = self.handler_name;
 
         // SAFETY: `pthread_main_np` 是线程安全的系统调用，在主线程上返回非 0。
         let on_main = unsafe { libc::pthread_main_np() != 0 };
         if on_main {
-            teardown_on_main(webview, controller, handler);
+            teardown_on_main(webview, controller, handler, name);
         } else {
             let payload = Box::into_raw(Box::new(TeardownPayload {
                 webview,
                 controller,
                 handler,
+                name,
             }));
             // SAFETY: `_dispatch_main_q` 是 `libSystem` 导出的主队列符号；`payload` 的所有权唯一
             // 移交给主队列上的 `teardown_trampoline`，在那里完成清理与释放。
@@ -364,6 +441,7 @@ struct TeardownPayload {
     webview: Retained<AnyObject>,
     controller: Option<Retained<AnyObject>>,
     handler: Option<Retained<MeruScriptMessageHandler>>,
+    name: &'static str,
 }
 
 // SAFETY: `TeardownPayload` 仅通过 `dispatch_async_f` 移交给主队列并在主线程解包与释放。
@@ -377,7 +455,12 @@ extern "C" fn teardown_trampoline(ctx: *mut c_void) {
     // SAFETY: `ctx` 由 `DesignWebView::drop` 通过 `Box::into_raw` 创建，并由 `dispatch_async_f`
     // 在主线程上精确调用一次。
     let payload = unsafe { Box::from_raw(ctx.cast::<TeardownPayload>()) };
-    teardown_on_main(payload.webview, payload.controller, payload.handler);
+    teardown_on_main(
+        payload.webview,
+        payload.controller,
+        payload.handler,
+        payload.name,
+    );
 }
 
 /// 在主线程上注销消息处理器、停止加载并将 `WKWebView` 从视图树移除。
@@ -385,8 +468,9 @@ fn teardown_on_main(
     webview: Retained<AnyObject>,
     controller: Option<Retained<AnyObject>>,
     handler: Option<Retained<MeruScriptMessageHandler>>,
+    name: &str,
 ) {
-    if let (Some(controller), Some(name)) = (controller, ns_string(HANDLER_NAME)) {
+    if let (Some(controller), Some(name)) = (controller, ns_string(name)) {
         // SAFETY: 在主线程调用；`controller` 为有效的 `WKUserContentController`，`name` 为有效的
         // `NSString`。
         unsafe {
@@ -509,6 +593,47 @@ fn ensure_webkit_loaded() {
         if let Some(bundle) = bundle.as_ref() {
             let _: Bool = msg_send![bundle, load];
         }
+    }
+}
+
+/// Marks `window` as the canvas window (see [`is_canvas_window`]) and paints its background, and
+/// so its transparent title bar, in Meru's frame color `rgb` (0 to 1 each). Main thread only.
+pub fn style_canvas_window(window: &Window, (r, g, b): (f64, f64, f64)) {
+    let (Some(ns_window), Some(id)) = (super::ns_window(window), ns_string(CANVAS_WINDOW_ID))
+    else {
+        return;
+    };
+    // SAFETY: `ns_window` is the live `NSWindow` of `window` on the main thread. `setIdentifier:`
+    // (`NSUserInterfaceItemIdentification`), `NSColor colorWithSRGBRed:green:blue:alpha:` and
+    // `setBackgroundColor:` are public; the color is autoreleased and retained by the window.
+    unsafe {
+        let () = msg_send![ns_window, setIdentifier: &*id];
+        let color: *mut AnyObject = msg_send![
+            class!(NSColor),
+            colorWithSRGBRed: r,
+            green: g,
+            blue: b,
+            alpha: 1.0f64
+        ];
+        if let Some(color) = color.as_ref() {
+            let () = msg_send![ns_window, setBackgroundColor: color];
+        }
+    }
+}
+
+/// Whether the `NSWindow` `window` is the canvas window (see [`style_canvas_window`]).
+///
+/// # Safety
+///
+/// `window` must be a live `NSWindow`, used on the main thread.
+pub(super) unsafe fn is_canvas_window(window: &AnyObject) -> bool {
+    // SAFETY: by the caller, `window` is a live `NSWindow`; `identifier` is a public property
+    // that may be nil.
+    unsafe {
+        let id: *mut AnyObject = msg_send![window, identifier];
+        id.as_ref()
+            .and_then(|id| rust_string(id))
+            .is_some_and(|id| id == CANVAS_WINDOW_ID)
     }
 }
 

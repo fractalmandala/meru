@@ -101,6 +101,12 @@ Paths in `apps/doop` unless the path says otherwise. The copy is commit `b974eb1
 7. Meru, `crates/winc-app/src/app/canvas.rs`: the canvas window. It is a winit window that holds one `WKWebView` (the same host as `DesignWebView`) filling the window. It handles `CanvasOpen`, the window state in `state.json`, the project-to-canvas map in `state.json` (`canvasByProject`), the mode change, and the script messages. Keys: the web app forwards a key that has the Command key and that Doop does not use, as a `key` message, and Meru runs the action that its keymap gives.
 8. Meru, actions and menus: `CanvasOpen` (⌘⇧D, View menu, Command Palette). The Window menu lists the canvas window.
 
+### Changes during implementation
+
+- The Mode menu item "Toggle Code / Design" moves from ⇧⌘D to ⌥⇧⌘D. The Mode menu items have native key equivalents, and the menu bar takes them before Meru's keymap. With ⇧⌘D on that item, "Canvas: Open" (B7) can never run.
+- B16 and B17 have no Rust test with a real `WKWebView`, because a `WKWebView` needs a window on the screen. A Rust test checks that Meru sends the mode when the page is ready and again on each change. A headless check runs the page in WebKit (Playwright) against a canvas server that Meru's own code starts (`crates/meru-canvas/examples/serve.rs`), and runs Meru's exact `setMode` script. The live check (L1 step 6) checks the real window.
+- The Edit menu items (Undo, Redo, Cut, Copy, Paste, Select All), when the user picks them with the pointer while the canvas window is in front, go to the `WKWebView` as the standard `AppKit` actions. The keys ⌘Z, ⌘C, ⌘V, ⌘X, and ⌘A go to the canvas page first (B10).
+
 ### Risks and mitigations
 
 - Removing code from a 2,600-file project can break parts that stay. The order in step 4, the type checks, `knip`, and the full test suite catch most of it. The live check walks every kept feature of B27.

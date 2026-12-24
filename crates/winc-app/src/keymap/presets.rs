@@ -984,6 +984,8 @@ pub(super) const VSCODE: &[PresetRow] = &[
     row(FocusTerminal9, Everywhere, &[], &["ctrl+shift+9"]),
     // 焦点在终端里也开关面板；终端应用优先时 Ctrl+J 交给程序（换行）。
     row(ToggleBottomPanel, Everywhere, &["cmd+j"], &["ctrl+j"]),
+    // The canvas window (sprint 005). VS Code's own ⇧⌘D (Run and Debug) has no Meru command.
+    row(CanvasOpen, Global, &["shift+cmd+d"], &[]),
     row(
         ToggleRightPanel,
         Everywhere,

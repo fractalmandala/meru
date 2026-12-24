@@ -233,7 +233,7 @@ fn return_shortcut() -> bool {
     true
 }
 
-/// 键盘窗口是系统的面板或对话框（如保存、打开面板），或 Winc 窗口中正在编辑系统的文字控件时，
+/// 键盘窗口是系统的面板或对话框（如保存、打开面板）或画布窗口，或 Winc 窗口中正在编辑系统的文字控件时，
 /// 按键 `key` 对应的标准编辑动作：`⌘X` `⌘C` `⌘V` `⌘A` `⌘Z` `⇧⌘Z`。其他情况为 `None`。
 ///
 /// 保存、打开面板由 `ViewBridge`（`NSRemoteView`）在另一个进程中承载，第一响应者不是进程内的
@@ -258,7 +258,9 @@ fn text_edit_action(key: &KeyPress) -> Option<Sel> {
             .as_ref()
             .map_or(std::ptr::null_mut(), |app| msg_send![app, keyWindow]);
         window.as_ref().is_some_and(|window| {
-            if !is_winit_window(window) {
+            // The canvas window (sprint 005) is a `WKWebView`: its copy, paste, cut, select all
+            // and undo are the standard actions of the web view, as in a system panel.
+            if !is_winit_window(window) || super::webview::is_canvas_window(window) {
                 return true;
             }
             let responder: *mut AnyObject = msg_send![window, firstResponder];
@@ -270,6 +272,81 @@ fn text_edit_action(key: &KeyPress) -> Option<Sel> {
         })
     };
     editing.then_some(action)
+}
+
+/// Offers `stroke` to the menu bar as if it were typed: the system's own menu keys (⌘M, ⌘H,
+/// ⌃⌘F) and Meru's Mode menu. The canvas window (sprint 005) needs it: its page takes every ⌘ key
+/// it does not use and hands it to Meru, so the menu bar never sees it. Returns whether a menu
+/// item took it. Main thread only.
+pub fn perform_menu_key(stroke: crate::keymap::Stroke) -> bool {
+    /// `NSEventTypeKeyDown`.
+    const KEY_DOWN: usize = 10;
+    let Some((key, flags)) = dialogs::key_equivalent(stroke) else {
+        return false;
+    };
+    // With ⇧ the system reports the shifted letter.
+    let typed = if flags & dialogs::MOD_SHIFT != 0 {
+        key.to_uppercase()
+    } else {
+        key.clone()
+    };
+    let (Some(chars), Some(plain)) = (ns_string(&typed), ns_string(&typed)) else {
+        return false;
+    };
+    // SAFETY: main thread (the caller). `NSEvent keyEventWithType:…` and `NSMenu
+    // performKeyEquivalent:` are public; the event is autoreleased and lives through the call;
+    // pointers are checked before use.
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let Some(app) = app.as_ref() else {
+            return false;
+        };
+        let menu: *mut AnyObject = msg_send![app, mainMenu];
+        let Some(menu) = menu.as_ref() else {
+            return false;
+        };
+        let event: *mut AnyObject = msg_send![
+            class!(NSEvent),
+            keyEventWithType: KEY_DOWN,
+            location: objc2_core_foundation::CGPoint::new(0.0, 0.0),
+            modifierFlags: flags,
+            timestamp: 0.0f64,
+            windowNumber: 0isize,
+            context: std::ptr::null::<AnyObject>(),
+            characters: &*chars,
+            charactersIgnoringModifiers: &*plain,
+            isARepeat: Bool::NO,
+            keyCode: 0u16
+        ];
+        let Some(event) = event.as_ref() else {
+            return false;
+        };
+        let taken: Bool = msg_send![menu, performKeyEquivalent: event];
+        taken.as_bool()
+    }
+}
+
+/// Sends the standard action `selector` (`undo:`, `copy:`, …) to the first responder of the key
+/// window, as an Edit menu item of a plain `AppKit` app does. The canvas window (sprint 005) uses
+/// it for the Edit menu: its `WKWebView` takes the action. Main thread only.
+pub fn send_standard_action(selector: &str) {
+    let Ok(name) = CString::new(selector) else {
+        return;
+    };
+    let action = Sel::register(&name);
+    // SAFETY: main thread (the caller). `NSApplication sendAction:to:from:` is public; a nil
+    // target sends the action along the responder chain of the key window.
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        if let Some(app) = app.as_ref() {
+            let _: Bool = msg_send![
+                app,
+                sendAction: action,
+                to: std::ptr::null::<AnyObject>(),
+                from: std::ptr::null::<AnyObject>()
+            ];
+        }
+    }
 }
 
 /// 把菜单栏中的命令菜单换成 `menus`：普通菜单和「编辑」依次放在应用菜单之后，「帮助」放在最后

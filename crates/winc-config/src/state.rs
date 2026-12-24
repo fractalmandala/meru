@@ -209,6 +209,13 @@ pub struct State {
     pub window: Option<WindowFrame>,
     /// 上次关闭的独立设置窗口的大小和位置；没有记录时为 `None`。
     pub settings_window: Option<WindowFrame>,
+    /// The size and place of the canvas window (sprint 005); `None` until it was shown once.
+    pub canvas_window: Option<WindowFrame>,
+    /// Whether the canvas window was open when Meru last quit (or stopped): it opens again at the
+    /// next start.
+    pub canvas_open: bool,
+    /// The project canvas of each project folder: folder -> canvas id of the personal Doop.
+    pub canvas_by_project: BTreeMap<PathBuf, String>,
     /// 上次运行的程序的版本号（如 `0.1.626`）；没有记录时为 `None`。启动时与当前版本比较，
     /// 得知这是否为更新之后的第一次启动。
     pub version: Option<String>,
@@ -717,6 +724,21 @@ impl State {
             .get("settingsWindow")
             .and_then(Json::as_object)
             .and_then(window_frame);
+        state.canvas_window = root
+            .get("canvasWindow")
+            .and_then(Json::as_object)
+            .and_then(window_frame);
+        state.canvas_open = root.get("canvasOpen").and_then(Json::as_bool) == Some(true);
+        state.canvas_by_project = (root.get("canvasByProject").and_then(Json::as_object))
+            .map(|map| {
+                map.iter()
+                    .filter_map(|(folder, id)| {
+                        let id = id.as_str().filter(|id| !id.is_empty())?;
+                        (!folder.is_empty()).then(|| (PathBuf::from(folder), id.to_owned()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         state.setup_pending = root.get("setupPending").and_then(Json::as_bool) == Some(true);
         state.version = root
             .get("version")
@@ -998,6 +1020,19 @@ impl State {
         }
         if let Some(frame) = &self.settings_window {
             fields.push(("settingsWindow", window_json(frame)));
+        }
+        if let Some(frame) = &self.canvas_window {
+            fields.push(("canvasWindow", window_json(frame)));
+        }
+        if self.canvas_open {
+            fields.push(("canvasOpen", Json::Bool(true)));
+        }
+        if !self.canvas_by_project.is_empty() {
+            let canvases = (self.canvas_by_project.iter()).map(|(folder, id)| {
+                let folder = folder.to_string_lossy().into_owned();
+                (folder, Json::String(id.clone()))
+            });
+            fields.push(("canvasByProject", Json::Object(canvases.collect())));
         }
 
         let badges = self.badges.iter().map(|(folder, color)| {

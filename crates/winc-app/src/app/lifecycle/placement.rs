@@ -9,9 +9,9 @@ use winit::event_loop::ActiveEventLoop;
 use crate::app::App;
 
 /// 窗口内容区的默认宽度（逻辑像素）。
-pub(super) const DEFAULT_WIDTH: f64 = 1280.0;
+pub(in crate::app) const DEFAULT_WIDTH: f64 = 1280.0;
 /// 窗口内容区的默认高度（逻辑像素）。
-pub(super) const DEFAULT_HEIGHT: f64 = 820.0;
+pub(in crate::app) const DEFAULT_HEIGHT: f64 = 820.0;
 /// 窗口内容区的最小宽度（逻辑像素）。
 pub(in crate::app) const MIN_WIDTH: f64 = 420.0;
 /// 窗口内容区的最小高度（逻辑像素）。
@@ -36,7 +36,7 @@ pub(in crate::app) const FRAME_SETTLE: Duration = Duration::from_millis(500);
 
 /// 一台显示器。
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Screen {
+pub(in crate::app) struct Screen {
     /// 左上角的横坐标（物理像素）。
     pub x: f64,
     /// 左上角的纵坐标（物理像素）。
@@ -54,7 +54,7 @@ pub(super) struct Screen {
 
 /// 校验之后的窗口大小和位置。
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Placement {
+pub(in crate::app) struct Placement {
     /// 内容区的宽度（逻辑像素）。
     pub width: f64,
     /// 内容区的高度（逻辑像素）。
@@ -70,7 +70,7 @@ pub(super) struct Placement {
 ///
 /// 记录的大小盖满所在显示器的可用区域（见 [`covers`]）时，大小和位置都不恢复，使用默认大小
 /// （见 [`default_size`]）。
-pub(super) fn place(frame: &WindowFrame, screens: &[Screen]) -> Placement {
+pub(in crate::app) fn place(frame: &WindowFrame, screens: &[Screen]) -> Placement {
     place_with(frame, (MIN_WIDTH, MIN_HEIGHT), default_size, screens)
 }
 
@@ -154,7 +154,7 @@ pub(super) fn place_settings(
 }
 
 /// 没有记录时新窗口的大小和位置：主显示器上的默认大小（见 [`default_size`]），位置由系统决定。
-pub(super) fn place_default(screens: &[Screen]) -> Placement {
+pub(in crate::app) fn place_default(screens: &[Screen]) -> Placement {
     let screen = primary(screens);
     let (width, height) = default_size(screen);
     fit(width, height, (MIN_WIDTH, MIN_HEIGHT), None, screen)
@@ -266,7 +266,7 @@ pub(super) fn cascaded((x, y): (f64, f64), scale: f64) -> (f64, f64) {
 ///
 /// macOS 的坐标按各显示器自己的缩放比例换算，建窗口时不知道窗口会落在哪一台，用记录时的比例
 /// 换回逻辑坐标；其他系统的物理坐标在所有显示器之间是连续的，直接使用。
-pub(super) fn window_position((x, y): (f64, f64), scale: f64) -> Position {
+pub(in crate::app) fn window_position((x, y): (f64, f64), scale: f64) -> Position {
     if cfg!(target_os = "macos") {
         LogicalPosition::new(x / scale, y / scale).into()
     } else {
@@ -289,7 +289,7 @@ fn work_size(monitor: &winit::monitor::MonitorHandle) -> Option<(f64, f64)> {
 }
 
 /// 当前连接的显示器。
-pub(super) fn screens(event_loop: &ActiveEventLoop) -> Vec<Screen> {
+pub(in crate::app) fn screens(event_loop: &ActiveEventLoop) -> Vec<Screen> {
     event_loop
         .available_monitors()
         .map(|monitor| {

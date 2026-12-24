@@ -152,6 +152,7 @@ pub(super) const SECTIONS: &[(&str, &[Field])] = &[
     ("markdown", MARKDOWN),
     ("latex", LATEX),
     ("update", UPDATE),
+    ("canvas", CANVAS),
     ("terminal", TERMINAL),
     ("vim", VIM),
     ("git", GIT),
@@ -426,6 +427,9 @@ const LATEX: &[Field] = &[
 
 /// `update` 一节。
 const UPDATE: &[Field] = &[bool_field!("autoCheck", update_auto_check)];
+
+/// `canvas` 一节 (sprint 005): where the personal Doop is.
+const CANVAS: &[Field] = &[string_field!("doopPath", canvas_doop_path)];
 
 /// `vim` 一节。
 const VIM: &[Field] = &[

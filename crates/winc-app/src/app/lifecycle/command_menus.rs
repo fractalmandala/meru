@@ -75,6 +75,7 @@ const MENUS: [(CommandMenuKind, &[Option<Action>]); 5] = {
                 Some(ToggleSidebar),
                 Some(ToggleRightPanel),
                 Some(ToggleBottomPanel),
+                Some(CanvasOpen),
                 Some(ShowFiles),
                 Some(ShowOutline),
                 Some(ToggleTerminal),
@@ -249,9 +250,13 @@ impl App {
                 Some(CommandItem {
                     title: "Toggle Code / Design".to_owned(),
                     tag: MODE_TAG_TOGGLE,
+                    // `⇧⌘D` opens the canvas window (sprint 005, `CanvasOpen`); the toggle keeps
+                    // the D and adds `⌥`.
                     key: Some((
                         "d".to_owned(),
-                        crate::macos::MOD_SHIFT | crate::macos::MOD_COMMAND,
+                        crate::macos::MOD_OPTION
+                            | crate::macos::MOD_SHIFT
+                            | crate::macos::MOD_COMMAND,
                     )),
                 }),
             ],
@@ -280,12 +285,7 @@ impl App {
             MODE_TAG_CODE | MODE_TAG_DESIGN | MODE_TAG_TOGGLE => return,
             _ => {}
         }
-        let (menu, item) = (tag / TAG_STRIDE, tag % TAG_STRIDE);
-        let action = usize::try_from(menu)
-            .ok()
-            .and_then(|m| MENUS.get(m))
-            .and_then(|(_, actions)| actions.get(usize::try_from(item).ok()?).copied()?);
-        if let Some(action) = action {
+        if let Some(action) = command_menu_action(tag) {
             // 设置、对话框、提示框是模态的：菜单栏的命令不作用于它们下方的内容。
             if modal && !matches!(action, Action::KeyboardShortcuts | Action::ReleaseNotes) {
                 return;
@@ -294,6 +294,15 @@ impl App {
             self.request_redraw();
         }
     }
+}
+
+/// The command of the command menu item `tag`; `None` for the Mode menu and unknown tags.
+pub(crate) fn command_menu_action(tag: isize) -> Option<Action> {
+    let (menu, item) = (tag / TAG_STRIDE, tag % TAG_STRIDE);
+    usize::try_from(menu)
+        .ok()
+        .and_then(|m| MENUS.get(m))
+        .and_then(|(_, actions)| actions.get(usize::try_from(item).ok()?).copied()?)
 }
 
 /// 返回命令 `action` 在菜单中显示的快捷键：编辑区或其他位置生效的第一个单段按键；只能用组合键

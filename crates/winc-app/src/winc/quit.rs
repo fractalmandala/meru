@@ -130,6 +130,8 @@ impl Winc {
                 window.set_visible(false);
             }
         }
+        // The canvas goes off screen with the code windows, and its server stops now (B4).
+        self.record_canvas_exit();
         self.launches = None;
     }
 

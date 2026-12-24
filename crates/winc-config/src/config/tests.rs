@@ -22,6 +22,23 @@ fn auto_save_reads_its_values_and_the_old_switch() {
     assert!(!problems.is_empty());
 }
 
+/// `canvas.doopPath` (sprint 005): the folder of the personal Doop, kept as written.
+#[test]
+fn canvas_doop_path_reads_and_writes() {
+    let (config, problems) = Config::parse(r#"{"canvas":{"doopPath":"/Users/me/apps/doop"}}"#);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(
+        config.canvas_doop_path.as_deref(),
+        Some("/Users/me/apps/doop")
+    );
+    assert!(config.to_json().contains("doopPath"));
+    assert_eq!(Config::parse(&config.to_json()).0, config);
+    let (config, problems) = Config::parse(r#"{"canvas":{"doopPath":3}}"#);
+    assert_eq!(config.canvas_doop_path, None);
+    assert!(!problems.is_empty());
+    assert!(!Config::default().to_json().contains("canvas"));
+}
+
 /// `appIcon` 读各个款式的写法，不认识的报告并忽略。
 #[test]
 fn app_icon_reads_its_keys_and_reports_unknown_ones() {

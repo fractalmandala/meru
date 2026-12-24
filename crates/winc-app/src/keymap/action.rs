@@ -493,6 +493,9 @@ pub enum Action {
     ToggleRightPanel,
     /// Show or hide the bottom panel, whatever it holds (⌘J).
     ToggleBottomPanel,
+    /// Open the canvas window (the personal Doop) for this project, or bring it to the front
+    /// (sprint 005, ⇧⌘D).
+    CanvasOpen,
     /// 启用终端模块；模块关闭时列出，使内置终端可以从命令面板找到。
     EnableTerminal,
     /// 运行当前选中的配置；运行中时重新运行。

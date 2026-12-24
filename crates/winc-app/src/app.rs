@@ -5,6 +5,7 @@
 //! [`Action`](crate::keymap::Action)，或直接修改状态。
 
 pub(crate) mod animation;
+pub(crate) mod canvas;
 pub mod design;
 pub(crate) mod diff;
 pub(crate) mod editor;
@@ -79,6 +80,8 @@ pub(crate) use lifecycle::backup::{
     Prepared, prepare_restore, restore_at_launch, restore_prepared,
 };
 pub use lifecycle::closing::{CloseRequest, SaveChoice, SavePrompt};
+#[cfg(target_os = "macos")]
+pub(crate) use lifecycle::command_menus::command_menu_action;
 pub(crate) use lifecycle::notice::NoticeHit;
 pub use lifecycle::notice::{Notice, NoticeAction, NoticeButton, NoticeKey, NoticeKind};
 pub(crate) use lifecycle::title_bar::resize_cursor;
@@ -160,6 +163,8 @@ type OrderedTask = Box<dyn FnOnce() + Send>;
 /// 后台线程和系统回调（面板、菜单、提示框）送回事件循环的事件。
 #[derive(Debug)]
 pub enum UserEvent {
+    /// The canvas window or its server (sprint 005); the application layer handles it.
+    Canvas(canvas::CanvasEvent),
     /// 语言服务器有事件等待本窗口处理。
     Lsp(u64),
     /// 后台完成服务器查找、项目估算或进程采样。

@@ -486,3 +486,55 @@ fn fractalstyler_folder_roundtrip_and_omit_empty() {
         Some(vec!["a.sass".to_owned()])
     );
 }
+
+#[test]
+fn canvas_state_roundtrip_and_omit_empty() {
+    let empty_json = State::default().to_json();
+    for key in ["canvasWindow", "canvasOpen", "canvasByProject"] {
+        assert!(!empty_json.contains(key), "{key} in {empty_json}");
+    }
+    let empty = State::parse(&empty_json);
+    assert_eq!(empty.canvas_window, None);
+    assert!(!empty.canvas_open);
+    assert!(empty.canvas_by_project.is_empty());
+
+    let frame = WindowFrame {
+        position: Some((120.0, 80.0)),
+        width: 1280.0,
+        height: 820.0,
+        scale: 2.0,
+        maximized: false,
+    };
+    let mut canvases = BTreeMap::new();
+    canvases.insert(
+        PathBuf::from("/Users/someone/apps/fracta"),
+        "RZWhJ0R8Kp".to_owned(),
+    );
+    canvases.insert(PathBuf::from("/Users/someone/apps/meru"), "x1".to_owned());
+    let state = State {
+        canvas_window: Some(frame),
+        canvas_open: true,
+        canvas_by_project: canvases.clone(),
+        ..State::default()
+    };
+    let json = state.to_json();
+    assert!(json.contains("\"canvasByProject\""), "{json}");
+    let parsed = State::parse(&json);
+    assert_eq!(parsed.canvas_window, Some(frame));
+    assert!(parsed.canvas_open);
+    assert_eq!(parsed.canvas_by_project, canvases);
+
+    // Empty ids and folders and values of the wrong type are dropped, the rest is kept.
+    let tolerant = State::parse(
+        r#"{"canvasOpen":"yes","canvasByProject":{"/a":"id-a","/b":"","":"x","/c":3}}"#,
+    );
+    assert!(!tolerant.canvas_open);
+    assert_eq!(tolerant.canvas_by_project.len(), 1);
+    assert_eq!(
+        tolerant
+            .canvas_by_project
+            .get(&PathBuf::from("/a"))
+            .map(String::as_str),
+        Some("id-a")
+    );
+}

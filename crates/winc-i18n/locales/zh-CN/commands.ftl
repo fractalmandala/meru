@@ -329,6 +329,7 @@ cmd-toggle-terminal = 聚焦或隐藏终端
 cmd-toggle-terminal-panel = 终端：显示或隐藏面板
 cmd-toggle-other-terminal-panel = 终端：展开或收起另一侧面板
 cmd-toggle-right-panel = 视图：展开或收起右侧面板
+cmd-canvas-open = 画布：打开
 cmd-toggle-bottom-panel = 视图：展开或收起底部面板
 cmd-enable-terminal = 终端：启用内置终端
 cmd-run-configuration = 运行当前配置

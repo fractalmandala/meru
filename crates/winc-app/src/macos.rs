@@ -33,11 +33,12 @@ pub use app_menu::{
     relocalize_app_menu, suspend_menu_shortcuts,
 };
 pub use command_menus::{
-    CommandItem, CommandMenu, CommandMenuKind, on_command_menus, set_command_menus,
+    CommandItem, CommandMenu, CommandMenuKind, on_command_menus, perform_menu_key,
+    send_standard_action, set_command_menus,
 };
 pub use dialogs::{
-    AlertButton, MOD_COMMAND, MOD_CONTROL, MOD_SHIFT, MenuIcon, MenuItem, MenuPlace, Panel, alert,
-    key_equivalent, option_pressed, popup_menu, show_panel,
+    AlertButton, MOD_COMMAND, MOD_CONTROL, MOD_OPTION, MOD_SHIFT, MenuIcon, MenuItem, MenuPlace,
+    Panel, alert, key_equivalent, option_pressed, popup_menu, show_panel,
 };
 pub use display_link::DisplayLink;
 pub use dock_icon::set_dock_icon;
@@ -53,7 +54,7 @@ pub use pasteboard::{pasteboard_has_image, pasteboard_png, set_pasteboard_png};
 pub use recent_documents::sync_recent_documents;
 pub use text_input::{InputContext, hook_text_input, with_inserted_text};
 pub use updates::{check as check_for_updates, start as start_updates};
-pub use webview::DesignWebView;
+pub use webview::{DesignWebView, style_canvas_window};
 pub use window::{
     TrafficLights, has_sheet, keep_title_bar_drags, make_invisible, mouse_location, os_version,
     preferred_language, reduce_motion, show_without_focus, sync_apple_languages,

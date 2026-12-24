@@ -587,3 +587,15 @@ workspace-recent-remote = { $name }（{ $host }）
 workspace-picker-snippets = { $count } 個程式碼片段
 workspace-picker-snippets-placeholder = 搜尋程式碼片段
 workspace-picker-no-matching-snippets = 沒有匹配的程式碼片段
+
+# 畫布視窗（第 005 輪）：Meru 中的個人 Doop。
+canvas-window-title = 畫布 — { $project }
+canvas-window-title-plain = 畫布
+canvas-starting = 正在啟動畫布…
+canvas-failed-title = 畫布無法啟動
+canvas-try-again = 重試
+canvas-stopped-title = 畫布已停止
+canvas-stopped-body = 你的作品是安全的：畫布會隨時儲存每一處修改。
+canvas-restart = 重新啟動
+canvas-log-heading = 畫布伺服器的最後幾行輸出
+canvas-unavailable = 此視窗中無法使用畫布。

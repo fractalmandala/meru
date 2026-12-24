@@ -306,6 +306,9 @@ pub struct Config {
     ///
     /// 关闭后仍可从菜单「检查更新…」手动检查。
     pub update_auto_check: Option<bool>,
+    /// The folder of the personal Doop that the canvas window runs (`canvas.doopPath`); unset,
+    /// Meru looks for it itself (see `meru_canvas::resolve_doop_dir`).
+    pub canvas_doop_path: Option<String>,
     /// 在文件树里拖动文件或目录时是否先确认，默认为是。
     ///
     /// 提示框上勾选「不再询问」后写成 `false`。

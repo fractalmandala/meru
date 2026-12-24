@@ -329,6 +329,7 @@ cmd-toggle-terminal = Focus or Hide Terminal
 cmd-toggle-terminal-panel = Terminal: Show or Hide Panel
 cmd-toggle-other-terminal-panel = Terminal: Toggle Other Panel
 cmd-toggle-right-panel = View: Toggle Right Panel
+cmd-canvas-open = Canvas: Open
 cmd-toggle-bottom-panel = View: Toggle Bottom Panel
 cmd-enable-terminal = Terminal: Enable Built-in Terminal
 cmd-run-configuration = Run Current Configuration

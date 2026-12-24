@@ -760,6 +760,7 @@ impl App {
             ToggleOtherTerminalPanel => self.toggle_other_terminal_dock(),
             ToggleRightPanel => self.toggle_side_panel(true),
             ToggleBottomPanel => self.toggle_side_panel(false),
+            CanvasOpen => self.open_canvas(),
             EnableTerminal => self.settings_toggle(crate::layout::Setting::TerminalModule),
             RunConfiguration => self.run_current_config(),
             RunCurrentFile => self.run_active_file(),
@@ -905,6 +906,8 @@ impl App {
                     .is_some_and(|i| i < self.editor.tab_count());
             }
             Action::ToggleAlwaysOnTop => return self.can_toggle_always_on_top(),
+            // The canvas window is a `WKWebView` (macOS), opened from a code window.
+            Action::CanvasOpen => return cfg!(target_os = "macos") && !self.is_settings_window(),
             Action::OpenWslFolder if crate::system::wsl_distributions().is_empty() => {
                 return false;
             }

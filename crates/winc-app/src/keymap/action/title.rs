@@ -346,6 +346,7 @@ impl Action {
             ToggleOtherTerminalPanel => t!("cmd-toggle-other-terminal-panel"),
             ToggleRightPanel => t!("cmd-toggle-right-panel"),
             ToggleBottomPanel => t!("cmd-toggle-bottom-panel"),
+            CanvasOpen => t!("cmd-canvas-open"),
             EnableTerminal => t!("cmd-enable-terminal"),
             RunConfiguration => t!("cmd-run-configuration"),
             RunCurrentFile => t!("cmd-run-current-file"),

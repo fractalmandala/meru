@@ -696,3 +696,15 @@ workspace-recent-remote = { $name } ({ $host })
 workspace-picker-snippets = { $count } snippets
 workspace-picker-snippets-placeholder = Search snippets
 workspace-picker-no-matching-snippets = No matching snippets
+
+# The canvas window (sprint 005): the personal Doop inside Meru.
+canvas-window-title = Canvas — { $project }
+canvas-window-title-plain = Canvas
+canvas-starting = Starting the canvas…
+canvas-failed-title = The canvas could not start
+canvas-try-again = Try Again
+canvas-stopped-title = The canvas stopped
+canvas-stopped-body = Your work is safe: the canvas saves each change as it happens.
+canvas-restart = Restart
+canvas-log-heading = Last lines of the canvas server
+canvas-unavailable = The canvas is not available in this window.

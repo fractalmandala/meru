@@ -1,0 +1,1172 @@
+//! The canvas window (sprint 005): a second kind of Meru window that shows the personal Doop.
+//!
+//! It is a `winit` window with one `WKWebView` that fills it (the host of the Design surface with
+//! the script handler `meruCanvas`), and no CPUI drawing. It is not an [`App`]: [`Canvas`] lives
+//! in the application layer (`crate::winc`) next to the code windows, so nothing that walks the
+//! code windows sees it.
+//!
+//! - The server ([`meru_canvas::DoopServer`]) starts the first time the window opens and stops
+//!   when Meru quits, or when the canvas window is closed and no code window is shown.
+//! - The window shows a page of its own while the server starts, when it fails and when it
+//!   stops ([`page_html`]), then the project canvas through the sign-in address.
+//! - A ⌘ key that the canvas did not use comes back as a `key` message; Meru runs what its keymap
+//!   gives for it ([`route_stroke`]): window keys here, everything else in the code window of the
+//!   same project.
+
+use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+use std::sync::Arc;
+
+use cpui_render::Color;
+use winc_config::WindowFrame;
+#[cfg(target_os = "macos")]
+use winit::event_loop::ActiveEventLoop;
+use winit::event_loop::EventLoopProxy;
+#[cfg(target_os = "macos")]
+use winit::window::Window;
+use winit::window::WindowId;
+
+use super::{App, UserEvent};
+use crate::keymap::{self, Action, Context, KeyCode, Lookup, Mods, Stroke};
+use crate::theme::Palette;
+use crate::winc::{Envelope, Recipient, Request};
+
+/// The script message handler of the canvas page (`window.webkit.messageHandlers.meruCanvas`).
+pub(crate) const HANDLER: &str = "meruCanvas";
+
+/// Events of the canvas window and its server, sent back to the event loop.
+#[derive(Debug)]
+pub enum CanvasEvent {
+    /// A message of the page, as the JSON string that it posted.
+    Message(String),
+    /// The server of start `.0` is running, or could not start.
+    Started(
+        u64,
+        Result<Box<meru_canvas::DoopServer>, meru_canvas::StartError>,
+    ),
+    /// The canvas of project `.1` (start `.0`): its id, or why there is none.
+    Opened(u64, Option<PathBuf>, Result<String, String>),
+    /// The server of start `.0` exited while it ran; the last lines of its output.
+    Exited(u64, Vec<String>),
+}
+
+/// A message of the canvas page (see `apps/doop/src/lib/meruBridge.ts`) or of Meru's own pages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PageMessage {
+    /// The web app has mounted: it takes `window.__meru.setMode` now.
+    Ready,
+    /// The open canvas's name, or `Canvases` on the list.
+    Title(String),
+    /// A ⌘ key that the canvas did not use.
+    Key(Stroke),
+    /// Try Again or Restart on Meru's own error pages.
+    Retry,
+}
+
+/// Reads a message that the page posted; `None` for anything else.
+pub(crate) fn parse_message(text: &str) -> Option<PageMessage> {
+    let json: serde_json::Value = serde_json::from_str(text).ok()?;
+    let field = |name: &str| json.get(name).and_then(serde_json::Value::as_str);
+    let flag = |name: &str| json.get(name).and_then(serde_json::Value::as_bool) == Some(true);
+    match field("type")? {
+        "ready" => Some(PageMessage::Ready),
+        "retry" => Some(PageMessage::Retry),
+        "title" => Some(PageMessage::Title(field("title")?.to_owned())),
+        "key" if flag("meta") => {
+            let stroke = stroke_of(
+                field("key").unwrap_or(""),
+                field("code").unwrap_or(""),
+                (flag("shift"), flag("alt"), flag("ctrl")),
+            )?;
+            Some(PageMessage::Key(stroke))
+        }
+        _ => None,
+    }
+}
+
+/// The key of a DOM `KeyboardEvent.code` (the key's place, as on a US keyboard).
+fn key_of_code(code: &str) -> Option<KeyCode> {
+    if let Some(letter) = code.strip_prefix("Key")
+        && let [c] = letter.as_bytes()
+        && c.is_ascii_uppercase()
+    {
+        return Some(KeyCode::Char(char::from(c.to_ascii_lowercase())));
+    }
+    if let Some(digit) = code.strip_prefix("Digit")
+        && let [c] = digit.as_bytes()
+        && c.is_ascii_digit()
+    {
+        return Some(KeyCode::Char(char::from(*c)));
+    }
+    if let Some(n) = code.strip_prefix('F').and_then(|n| n.parse::<u8>().ok())
+        && (1..=24).contains(&n)
+    {
+        return Some(KeyCode::F(n));
+    }
+    Some(match code {
+        "Minus" => KeyCode::Char('-'),
+        "Equal" => KeyCode::Char('='),
+        "BracketLeft" => KeyCode::Char('['),
+        "BracketRight" => KeyCode::Char(']'),
+        "Backslash" => KeyCode::Char('\\'),
+        "Semicolon" => KeyCode::Char(';'),
+        "Quote" => KeyCode::Char('\''),
+        "Comma" => KeyCode::Char(','),
+        "Period" => KeyCode::Char('.'),
+        "Slash" => KeyCode::Char('/'),
+        "Backquote" => KeyCode::Char('`'),
+        _ => return key_of_name(code),
+    })
+}
+
+/// The key of a named DOM key (`KeyboardEvent.key` or `code`): Enter, arrows and so on.
+fn key_of_name(name: &str) -> Option<KeyCode> {
+    Some(match name {
+        "Enter" | "NumpadEnter" => KeyCode::Enter,
+        "Backspace" => KeyCode::Backspace,
+        "Delete" => KeyCode::Delete,
+        "Tab" => KeyCode::Tab,
+        "Space" | " " => KeyCode::Space,
+        "Escape" => KeyCode::Escape,
+        "ArrowUp" => KeyCode::Up,
+        "ArrowDown" => KeyCode::Down,
+        "ArrowLeft" => KeyCode::Left,
+        "ArrowRight" => KeyCode::Right,
+        "PageUp" => KeyCode::PageUp,
+        "PageDown" => KeyCode::PageDown,
+        "Home" => KeyCode::Home,
+        "End" => KeyCode::End,
+        "Insert" => KeyCode::Insert,
+        _ => return None,
+    })
+}
+
+/// The stroke of a forwarded ⌘ key: the key's place (`code`) first, as Meru's own keys use the
+/// US key under ⌘ (`keymap::us_char`), then the typed `key`.
+pub(crate) fn stroke_of(
+    key: &str,
+    code: &str,
+    (shift, alt, ctrl): (bool, bool, bool),
+) -> Option<Stroke> {
+    let named = || {
+        let mut chars = key.chars();
+        match (chars.next(), chars.next()) {
+            (Some(c), None) if !c.is_whitespace() => Some(KeyCode::Char(c.to_ascii_lowercase())),
+            _ => key_of_name(key),
+        }
+    };
+    let key = key_of_code(code).or_else(named)?;
+    let mut mods = Mods::META;
+    for (on, m) in [(shift, Mods::SHIFT), (alt, Mods::ALT), (ctrl, Mods::CTRL)] {
+        if on {
+            mods = mods | m;
+        }
+    }
+    Some(Stroke { key, mods })
+}
+
+/// What a command means while the canvas window is in front.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Route {
+    /// The canvas window stays in front (`Canvas: Open`).
+    Front,
+    /// Close the canvas window (⌘W).
+    Close,
+    /// Go to the code window (⌘\`, the window cycle that the page took).
+    NextWindow,
+    /// Run in the code window without bringing it forward: Quit, Settings, New Window.
+    InApp(Vec<Action>),
+    /// Bring the code window of the canvas's project forward and run there (B11).
+    InCode(Vec<Action>),
+    /// Not in Meru's keymap: offer it to the menu bar (⌘M, ⌘H, ⌃⌘F, the Mode menu).
+    Menu(Stroke),
+    /// An Edit menu item (Undo, Copy, …) picked with the pointer: the web view's own standard
+    /// action, named by its `AppKit` selector (`undo:`, `copy:`, …).
+    Edit(&'static str),
+    /// Nothing to do.
+    Nothing,
+}
+
+/// Where the commands `actions` (the first that runs wins) go from the canvas window.
+pub(crate) fn route_actions(actions: Vec<Action>) -> Route {
+    match actions.first() {
+        None => Route::Nothing,
+        Some(Action::CanvasOpen) => Route::Front,
+        Some(Action::CloseTab | Action::CloseWindow) => Route::Close,
+        Some(Action::Undo) => Route::Edit("undo:"),
+        Some(Action::Redo) => Route::Edit("redo:"),
+        Some(Action::Cut) => Route::Edit("cut:"),
+        Some(Action::Copy) => Route::Edit("copy:"),
+        Some(Action::Paste) => Route::Edit("paste:"),
+        Some(Action::SelectAll) => Route::Edit("selectAll:"),
+        Some(Action::Quit | Action::Settings | Action::NewWindow | Action::Restart) => {
+            Route::InApp(actions)
+        }
+        Some(_) => Route::InCode(actions),
+    }
+}
+
+/// Where a ⌘ key from the canvas goes: Meru's keymap as anywhere outside the editor.
+pub(crate) fn route_stroke(stroke: Stroke) -> Route {
+    if stroke.key == KeyCode::Char('`') {
+        return Route::NextWindow;
+    }
+    match keymap::lookup(&keymap::current(), stroke, None, Context::Other) {
+        Lookup::Run(actions) => route_actions(actions),
+        // A chord's second key has no ⌘ and stays in the page: chords do not reach Meru.
+        Lookup::Chord => Route::Nothing,
+        Lookup::None => Route::Menu(stroke),
+    }
+}
+
+/// The window title: `Canvas — <project>`, or `Canvas` without a project (B17).
+pub(crate) fn window_title(project: Option<&Path>) -> String {
+    match project.and_then(project_name) {
+        Some(name) => winc_i18n::t!("canvas-window-title", project = name.as_str()),
+        None => winc_i18n::t!("canvas-window-title-plain").to_owned(),
+    }
+}
+
+/// The name of a project: its folder's name (B12: the canvas is named after the folder).
+pub(crate) fn project_name(project: &Path) -> Option<String> {
+    let name = project.file_name()?.to_string_lossy().into_owned();
+    (!name.is_empty()).then_some(name)
+}
+
+/// Meru's colors for the canvas window: its title bar and its own pages.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Look {
+    /// Dark mode.
+    pub dark: bool,
+    /// The window's background (Meru's frame color).
+    pub bg: Color,
+    /// The text color.
+    pub text: Color,
+    /// Quieter text.
+    pub muted: Color,
+    /// The button color.
+    pub accent: Color,
+    /// Text on the button.
+    pub on_accent: Color,
+    /// Lines and the log's box.
+    pub border: Color,
+}
+
+impl Look {
+    /// The look of a code window's palette.
+    pub(crate) fn of(palette: &Palette) -> Look {
+        Look {
+            dark: palette.dark,
+            bg: palette.frame_bg,
+            text: palette.text,
+            muted: palette.text_muted,
+            accent: palette.accent,
+            on_accent: palette.text_on_accent,
+            border: palette.border,
+        }
+    }
+}
+
+/// The look before a code window gave one (not reached in practice: opening sets it).
+const FALLBACK: Look = Look {
+    dark: true,
+    bg: Color::hex(0x1e1f22),
+    text: Color::hex(0xdfe1e5),
+    muted: Color::hex(0x9da0a8),
+    accent: Color::hex(0x3574f0),
+    on_accent: Color::hex(0xffffff),
+    border: Color::hex(0x393b40),
+};
+
+/// A CSS color.
+fn css(color: Color) -> String {
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!(
+        "rgba({}, {}, {}, {:.3})",
+        byte(color.r),
+        byte(color.g),
+        byte(color.b),
+        color.a
+    )
+}
+
+/// Text made safe for HTML.
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// One of Meru's own pages in the canvas window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Page {
+    /// "Starting the canvas…" (B5).
+    Starting,
+    /// The start failed: the error and the server's last lines, with Try Again (B5).
+    Failed(String, Vec<String>),
+    /// The server stopped while Meru ran: its last lines, with Restart (B6).
+    Stopped(Vec<String>),
+}
+
+/// The HTML of `page` in Meru's colors `look`. The button posts `{type:'retry'}` to Meru.
+pub(crate) fn page_html(page: &Page, look: &Look) -> String {
+    let (heading, body, log, button) = match page {
+        Page::Starting => (
+            winc_i18n::t!("canvas-starting").to_owned(),
+            String::new(),
+            &[][..],
+            None,
+        ),
+        Page::Failed(message, log) => (
+            winc_i18n::t!("canvas-failed-title").to_owned(),
+            message.clone(),
+            &log[..],
+            Some(winc_i18n::t!("canvas-try-again")),
+        ),
+        Page::Stopped(log) => (
+            winc_i18n::t!("canvas-stopped-title").to_owned(),
+            winc_i18n::t!("canvas-stopped-body").to_owned(),
+            &log[..],
+            Some(winc_i18n::t!("canvas-restart")),
+        ),
+    };
+    let spinner = if *page == Page::Starting {
+        r#"<div class="spin" aria-hidden="true"></div>"#
+    } else {
+        ""
+    };
+    let body = if body.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<p class="body">{}</p>"#, escape(&body))
+    };
+    // The last 40 lines are enough to see why; the page keeps all 200 out of sight.
+    let tail = &log[log.len().saturating_sub(40)..];
+    let log = if tail.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<p class="heading">{}</p><pre>{}</pre>"#,
+            escape(winc_i18n::t!("canvas-log-heading")),
+            escape(&tail.join("\n"))
+        )
+    };
+    let button = button.map_or(String::new(), |label| {
+        format!(
+            r#"<button onclick="window.webkit.messageHandlers.{HANDLER}.postMessage(JSON.stringify({{type:'retry'}}))">{}</button>"#,
+            escape(label)
+        )
+    });
+    format!(
+        r#"<!doctype html><html lang="en" data-meru-page="{kind}"><head><meta charset="utf-8"><style>
+html,body{{margin:0;height:100%;background:{bg};color:{text};font:13px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;-webkit-user-select:text;color-scheme:{scheme}}}
+main{{box-sizing:border-box;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px;gap:12px}}
+h1{{font-size:15px;font-weight:600;margin:0}}
+.body{{margin:0;max-width:560px;text-align:center;color:{muted}}}
+.heading{{margin:8px 0 0;color:{muted};font-size:11px;text-transform:uppercase;letter-spacing:.04em}}
+pre{{box-sizing:border-box;margin:0;width:min(760px,100%);max-height:40vh;overflow:auto;padding:10px 12px;border:1px solid {border};border-radius:8px;font:11px/1.45 ui-monospace,Menlo,monospace;color:{muted};white-space:pre-wrap}}
+button{{margin-top:6px;padding:6px 16px;border:0;border-radius:6px;background:{accent};color:{on_accent};font:inherit;font-weight:600;cursor:default}}
+.spin{{width:18px;height:18px;border-radius:50%;border:2px solid {border};border-top-color:{accent};animation:spin .8s linear infinite}}
+@keyframes spin{{to{{transform:rotate(360deg)}}}}
+</style></head><body><main>{spinner}<h1>{heading}</h1>{body}{log}{button}</main>
+<script>for(const p of document.querySelectorAll('pre'))p.scrollTop=p.scrollHeight</script></body></html>"#,
+        kind = match page {
+            Page::Starting => "starting",
+            Page::Failed(..) => "failed",
+            Page::Stopped(..) => "stopped",
+        },
+        bg = css(look.bg),
+        text = css(look.text),
+        muted = css(look.muted),
+        border = css(look.border),
+        accent = css(look.accent),
+        on_accent = css(look.on_accent),
+        scheme = if look.dark { "dark" } else { "light" },
+        heading = escape(&heading),
+    )
+}
+
+/// The canvas server, as far as Meru knows.
+enum Server {
+    /// Not started in this session (B2).
+    Idle,
+    /// Starting on a background thread.
+    Starting,
+    /// Running.
+    Running(Box<meru_canvas::DoopServer>),
+    /// The last start failed (the window shows why).
+    Failed,
+    /// It exited while it ran (the window shows its last lines).
+    Stopped,
+}
+
+/// What the canvas window shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Shown {
+    /// One of Meru's own pages.
+    Page(Page),
+    /// The project canvas is being looked up (the Starting page stays).
+    Opening(Option<PathBuf>),
+    /// The canvas page of a project (`None`: the list of canvases, B15).
+    Canvas(Option<PathBuf>),
+}
+
+/// The canvas window itself (macOS: a `WKWebView` in a `winit` window).
+#[cfg(target_os = "macos")]
+struct CanvasWindow {
+    window: Arc<Window>,
+    view: crate::macos::DesignWebView,
+}
+
+/// What [`Canvas`] needs from the code windows to open or reopen.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Setup {
+    /// `canvas.doopPath` from the settings.
+    pub doop_path: Option<PathBuf>,
+    /// The canvas data folder: `doop` next to Meru's state file (B18).
+    pub data_dir: Option<PathBuf>,
+    /// The project canvases remembered in the state file (B14).
+    pub by_project: std::collections::BTreeMap<PathBuf, String>,
+    /// Where the window was last (B9).
+    pub frame: Option<WindowFrame>,
+}
+
+/// What the application layer has to do after a canvas event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Followup {
+    /// Remember the project canvas `.1` of project `.0` in the state file.
+    Remember(PathBuf, String),
+    /// A ⌘ key or a menu command while the canvas was in front.
+    Route(Route),
+}
+
+/// The canvas window and its server.
+pub(crate) struct Canvas {
+    proxy: Option<EventLoopProxy<Envelope>>,
+    #[cfg(target_os = "macos")]
+    window: Option<CanvasWindow>,
+    server: Server,
+    /// The number of the current start: events of older starts are dropped.
+    run: u64,
+    /// The project whose canvas the window shows or is to show (`None`: the canvas list).
+    project: Option<PathBuf>,
+    shown: Option<Shown>,
+    setup: Setup,
+    look: Option<Look>,
+    /// The page said `ready` and has the theme.
+    ready: bool,
+    /// The mode last given to the page with `window.__meru.setMode`.
+    mode_sent: Option<bool>,
+    /// The canvas window has the keyboard focus.
+    focused: bool,
+    /// The window's last size and place (B9).
+    frame: Option<WindowFrame>,
+}
+
+impl Canvas {
+    /// No window and no server yet; `proxy` carries the events back (none in tests).
+    pub(crate) fn new(proxy: Option<EventLoopProxy<Envelope>>) -> Canvas {
+        Canvas {
+            proxy,
+            #[cfg(target_os = "macos")]
+            window: None,
+            server: Server::Idle,
+            run: 0,
+            project: None,
+            shown: None,
+            setup: Setup::default(),
+            look: None,
+            ready: false,
+            mode_sent: None,
+            focused: false,
+            frame: None,
+        }
+    }
+
+    /// Sends `event` back to the event loop.
+    fn sender(&self) -> Option<impl Fn(CanvasEvent) + Send + Clone + 'static> {
+        let proxy = self.proxy.clone()?;
+        Some(move |event| {
+            let _ = proxy.send_event(Envelope {
+                to: Recipient::Active,
+                event: UserEvent::Canvas(event),
+            });
+        })
+    }
+
+    /// Whether the canvas window is open.
+    pub(crate) fn is_open(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        return self.window.is_some();
+        #[cfg(not(target_os = "macos"))]
+        false
+    }
+
+    /// Whether the canvas window has the keyboard focus.
+    pub(crate) fn focused(&self) -> bool {
+        self.focused && self.is_open()
+    }
+
+    /// The project whose canvas the window shows.
+    pub(crate) fn project(&self) -> Option<&Path> {
+        self.project.as_deref()
+    }
+
+    /// Whether the server runs (or starts).
+    pub(crate) fn server_up(&self) -> bool {
+        matches!(self.server, Server::Starting | Server::Running(_))
+    }
+
+    /// The `winit` id of the canvas window.
+    pub(crate) fn window_id(&self) -> Option<WindowId> {
+        #[cfg(target_os = "macos")]
+        return self.window.as_ref().map(|w| w.window.id());
+        #[cfg(not(target_os = "macos"))]
+        None
+    }
+
+    /// The window's size and place to remember (B9).
+    pub(crate) fn frame(&mut self) -> Option<WindowFrame> {
+        self.note_frame();
+        self.frame
+    }
+
+    /// Takes the window's size and place now; not while it is minimized or full screen.
+    fn note_frame(&mut self) {
+        #[cfg(target_os = "macos")]
+        if let Some(open) = &self.window {
+            let window = &open.window;
+            if window.is_minimized() == Some(true) || window.fullscreen().is_some() {
+                return;
+            }
+            let scale = window.scale_factor();
+            let size = window.inner_size().to_logical::<f64>(scale);
+            let at = window.outer_position().ok();
+            self.frame = Some(WindowFrame {
+                position: at.map(|at| (f64::from(at.x), f64::from(at.y))),
+                width: size.width,
+                height: size.height,
+                scale,
+                maximized: window.is_maximized(),
+            });
+        }
+    }
+
+    /// Opens the canvas window for `project` (or brings it to the front) in the look `look`, and
+    /// starts the server the first time (B2, B7, B12, B13).
+    #[cfg(target_os = "macos")]
+    pub(crate) fn open(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        project: Option<PathBuf>,
+        look: Look,
+        setup: Setup,
+    ) {
+        if self.window.is_none() {
+            self.frame = self.frame.or(setup.frame);
+        }
+        // What this session learned about project canvases wins over a window's older copy.
+        let known = std::mem::take(&mut self.setup.by_project);
+        self.setup = setup;
+        self.setup.by_project.extend(known);
+        if self.window.is_none() && !self.create_window(event_loop, &look) {
+            return;
+        }
+        let same = self.project == project
+            && matches!(&self.shown, Some(Shown::Canvas(p) | Shown::Opening(p)) if *p == project);
+        self.project = project;
+        self.look = Some(look);
+        if let Some(open) = &self.window {
+            open.window
+                .set_title(&window_title(self.project.as_deref()));
+        }
+        if !same {
+            match &self.server {
+                Server::Idle | Server::Failed | Server::Stopped => self.start_server(),
+                Server::Starting => self.show(Shown::Page(Page::Starting)),
+                Server::Running(_) => self.open_project_canvas(),
+            }
+        }
+        self.raise();
+    }
+
+    /// Makes the window; `false` when it cannot be made.
+    #[cfg(target_os = "macos")]
+    fn create_window(&mut self, event_loop: &ActiveEventLoop, look: &Look) -> bool {
+        use super::lifecycle::placement::{
+            DEFAULT_HEIGHT, DEFAULT_WIDTH, place, place_default, screens, window_position,
+        };
+        use winit::dpi::LogicalSize;
+        use winit::platform::macos::WindowAttributesExtMacOS;
+
+        let screens = screens(event_loop);
+        let placed = self
+            .frame
+            .map_or_else(|| place_default(&screens), |f| place(&f, &screens));
+        let (width, height) = if self.frame.is_some() {
+            (placed.width, placed.height)
+        } else {
+            (
+                DEFAULT_WIDTH.min(placed.width),
+                DEFAULT_HEIGHT.min(placed.height),
+            )
+        };
+        let theme = if look.dark {
+            winit::window::Theme::Dark
+        } else {
+            winit::window::Theme::Light
+        };
+        let mut attributes = Window::default_attributes()
+            .with_title(window_title(self.project.as_deref()))
+            .with_inner_size(LogicalSize::new(width, height))
+            .with_min_inner_size(LogicalSize::new(640.0, 420.0))
+            .with_theme(Some(theme))
+            .with_visible(false)
+            // The title bar shows the window's background: Meru's frame color (B17).
+            .with_titlebar_transparent(true);
+        if let (Some(frame), Some(at)) = (self.frame, placed.position) {
+            attributes = attributes
+                .with_position(window_position(at, frame.scale))
+                .with_maximized(frame.maximized);
+        }
+        let window = match event_loop.create_window(attributes) {
+            Ok(window) => Arc::new(window),
+            Err(e) => {
+                eprintln!("meru: the canvas window could not be made: {e}");
+                return false;
+            }
+        };
+        let Some(send) = self.sender() else {
+            return false;
+        };
+        let view = crate::macos::DesignWebView::with_handler(&window, HANDLER, move |text| {
+            send(CanvasEvent::Message(text));
+        });
+        let Some(mut view) = view else {
+            eprintln!("meru: WebKit is not available for the canvas window");
+            return false;
+        };
+        crate::macos::style_canvas_window(&window, rgb(look.bg));
+        view.fill(&window);
+        view.set_visible(&window, true);
+        self.window = Some(CanvasWindow { window, view });
+        self.ready = false;
+        self.mode_sent = None;
+        self.shown = None;
+        true
+    }
+
+    /// Brings the canvas window to the front with the keyboard in the page.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn raise(&mut self) {
+        if let Some(open) = &self.window {
+            open.window.set_visible(true);
+            open.window.set_minimized(false);
+            open.window.focus_window();
+            open.view.focus(&open.window);
+        }
+    }
+
+    /// Shows `shown` in the window: Meru's own page, or the sign-in address of a canvas.
+    fn show(&mut self, shown: Shown) {
+        if self.shown.as_ref() == Some(&shown) {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(open) = &mut self.window {
+            match &shown {
+                Shown::Page(page) => {
+                    open.view
+                        .load_html(&page_html(page, &self.look.unwrap_or(FALLBACK)));
+                    self.ready = false;
+                }
+                Shown::Opening(_) => {
+                    if !matches!(self.shown, Some(Shown::Page(Page::Starting))) {
+                        let look = self.look.unwrap_or(FALLBACK);
+                        open.view.load_html(&page_html(&Page::Starting, &look));
+                    }
+                }
+                Shown::Canvas(_) => {}
+            }
+        }
+        self.shown = Some(shown);
+    }
+
+    /// Starts the server on a background thread; the window shows "Starting the canvas…".
+    fn start_server(&mut self) {
+        self.run += 1;
+        let run = self.run;
+        self.show(Shown::Page(Page::Starting));
+        let Some(send) = self.sender() else {
+            return;
+        };
+        let Some(data_dir) = self.setup.data_dir.clone() else {
+            let message = winc_i18n::t!("canvas-unavailable").to_owned();
+            self.server = Server::Failed;
+            self.show(Shown::Page(Page::Failed(message, Vec::new())));
+            return;
+        };
+        self.server = Server::Starting;
+        let doop_path = self.setup.doop_path.clone();
+        let spawned = std::thread::Builder::new()
+            .name("meru-canvas-start".to_owned())
+            .spawn(move || {
+                let exited = send.clone();
+                let started = meru_canvas::Options::for_meru(doop_path.as_deref(), data_dir)
+                    .and_then(|options| {
+                        meru_canvas::DoopServer::start(&options, move |log| {
+                            exited(CanvasEvent::Exited(run, log));
+                        })
+                    });
+                send(CanvasEvent::Started(run, started.map(Box::new)));
+            });
+        if let Err(e) = spawned {
+            let message = format!("The canvas could not be started: {e}");
+            self.show(Shown::Page(Page::Failed(message, Vec::new())));
+            self.server = Server::Failed;
+        }
+    }
+
+    /// Finds or makes the canvas of the current project on a background thread, then shows it;
+    /// without a project, shows the list of canvases (B15).
+    fn open_project_canvas(&mut self) {
+        let Server::Running(server) = &self.server else {
+            return;
+        };
+        let client = server.client();
+        let Some(project) = self.project.clone() else {
+            self.load(&client.sign_in_url("/"));
+            self.shown = Some(Shown::Canvas(None));
+            return;
+        };
+        let remembered = self.setup.by_project.get(&project).cloned();
+        let name = project_name(&project).unwrap_or_else(|| "Canvas".to_owned());
+        self.show(Shown::Opening(Some(project.clone())));
+        let (Some(send), run) = (self.sender(), self.run) else {
+            return;
+        };
+        let _ = std::thread::Builder::new()
+            .name("meru-canvas-open".to_owned())
+            .spawn(move || {
+                let canvas = client.ensure_canvas(remembered.as_deref(), &name);
+                send(CanvasEvent::Opened(
+                    run,
+                    Some(project),
+                    canvas.map(|c| c.id),
+                ));
+            });
+    }
+
+    /// Loads `url` in the page; the page says `ready` again once it has mounted.
+    fn load(&mut self, url: &str) {
+        self.ready = false;
+        self.mode_sent = None;
+        #[cfg(target_os = "macos")]
+        if let Some(open) = &mut self.window {
+            open.view.clear_last_url();
+            open.view.load_url(url);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = url;
+    }
+
+    /// Handles an event of the window's page or of the server.
+    pub(crate) fn event(&mut self, event: CanvasEvent) -> Option<Followup> {
+        match event {
+            CanvasEvent::Message(text) => match parse_message(&text)? {
+                PageMessage::Ready => {
+                    self.ready = true;
+                    self.mode_sent = None;
+                    self.sync_mode();
+                    None
+                }
+                // The window keeps "Canvas — <project>" (B17).
+                PageMessage::Title(_) => None,
+                PageMessage::Key(stroke) => Some(Followup::Route(route_stroke(stroke))),
+                PageMessage::Retry => {
+                    if !self.server_up() {
+                        self.start_server();
+                    }
+                    None
+                }
+            },
+            CanvasEvent::Started(run, _) if run != self.run => None,
+            CanvasEvent::Started(_, Ok(server)) => {
+                self.server = Server::Running(server);
+                if self.is_open() {
+                    self.shown = None;
+                    self.open_project_canvas();
+                }
+                None
+            }
+            CanvasEvent::Started(_, Err(error)) => {
+                eprintln!("meru: the canvas could not start: {}", error.message);
+                self.show(Shown::Page(Page::Failed(error.message, error.log)));
+                self.server = Server::Failed;
+                None
+            }
+            // A canvas made for a project that the window no longer shows is still that
+            // project's canvas: remember it, so the next open does not make another one.
+            CanvasEvent::Opened(run, project, Ok(id)) => {
+                let current = run == self.run && project == self.project;
+                if current && let Server::Running(server) = &self.server {
+                    let url = server.client().sign_in_url(&format!("/c/{id}"));
+                    self.load(&url);
+                    self.shown = Some(Shown::Canvas(project.clone()));
+                }
+                let project = project?;
+                if self.setup.by_project.get(&project) == Some(&id) {
+                    return None;
+                }
+                self.setup.by_project.insert(project.clone(), id.clone());
+                Some(Followup::Remember(project, id))
+            }
+            CanvasEvent::Opened(run, project, Err(_))
+                if run != self.run || project != self.project =>
+            {
+                None
+            }
+            CanvasEvent::Opened(_, _, Err(message)) => {
+                let log = match &self.server {
+                    Server::Running(server) => server.log_tail(),
+                    _ => Vec::new(),
+                };
+                self.show(Shown::Page(Page::Failed(message, log)));
+                None
+            }
+            CanvasEvent::Exited(run, _) if run != self.run => None,
+            CanvasEvent::Exited(_, log) => {
+                eprintln!("meru: the canvas server stopped");
+                self.show(Shown::Page(Page::Stopped(log)));
+                self.server = Server::Stopped;
+                None
+            }
+        }
+    }
+
+    /// Follows Meru's look: the title bar, Meru's own pages and the canvas's mode (B16).
+    pub(crate) fn set_look(&mut self, look: Look) {
+        if self.look == Some(look) {
+            return;
+        }
+        self.look = Some(look);
+        #[cfg(target_os = "macos")]
+        if let Some(open) = &mut self.window {
+            let theme = if look.dark {
+                winit::window::Theme::Dark
+            } else {
+                winit::window::Theme::Light
+            };
+            open.window.set_theme(Some(theme));
+            crate::macos::style_canvas_window(&open.window, rgb(look.bg));
+            if let Some(Shown::Page(page)) = &self.shown {
+                open.view.load_html(&page_html(page, &look));
+            }
+        }
+        self.sync_mode();
+    }
+
+    /// Gives the page Meru's light or dark mode once it is ready and when it changes.
+    fn sync_mode(&mut self) {
+        let Some(look) = self.look else {
+            return;
+        };
+        if !self.ready || self.mode_sent == Some(look.dark) {
+            return;
+        }
+        let mode = if look.dark { "dark" } else { "light" };
+        #[cfg(target_os = "macos")]
+        if let Some(open) = &self.window {
+            open.view
+                .eval_js(&format!("window.__meru && window.__meru.setMode('{mode}')"));
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = mode;
+        self.mode_sent = Some(look.dark);
+    }
+
+    /// A window event of the canvas window; returns `true` when the window was closed.
+    pub(crate) fn window_event(&mut self, event: &winit::event::WindowEvent) -> bool {
+        use winit::event::WindowEvent;
+        match event {
+            WindowEvent::CloseRequested => {
+                self.close();
+                return true;
+            }
+            WindowEvent::Focused(focused) => {
+                self.focused = *focused;
+                // ⌘` or a click on the title bar: the keys go to the page, not to `winit`.
+                #[cfg(target_os = "macos")]
+                if *focused && let Some(open) = &self.window {
+                    open.view.focus(&open.window);
+                }
+            }
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) => self.note_frame(),
+            _ => {}
+        }
+        false
+    }
+
+    /// Closes the canvas window; the server keeps running for a quick reopen. Returns the size
+    /// and place to remember.
+    pub(crate) fn close(&mut self) -> Option<WindowFrame> {
+        self.note_frame();
+        #[cfg(target_os = "macos")]
+        if let Some(open) = self.window.take() {
+            open.window.set_visible(false);
+            drop(open.view);
+            drop(open.window);
+        }
+        self.focused = false;
+        self.shown = None;
+        self.ready = false;
+        self.frame
+    }
+
+    /// Hides the window without forgetting that it was open (Meru is leaving the screen).
+    pub(crate) fn hide(&mut self) {
+        #[cfg(target_os = "macos")]
+        if let Some(open) = &self.window {
+            open.window.set_visible(false);
+        }
+    }
+
+    /// Stops the server. `wait`: here and now (Meru quits); else on a thread of its own.
+    pub(crate) fn stop_server(&mut self, wait: bool) {
+        let server = std::mem::replace(&mut self.server, Server::Idle);
+        self.run += 1;
+        if let Server::Running(server) = server {
+            if wait {
+                drop(server);
+            } else {
+                let _ = std::thread::Builder::new()
+                    .name("meru-canvas-stop".to_owned())
+                    .spawn(move || drop(server));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+impl Canvas {
+    /// Test only: the window shows the canvas of `project`.
+    pub(crate) fn set_project_for_test(&mut self, project: Option<PathBuf>) {
+        self.project = project;
+    }
+
+    /// Test only: the mode last given to the page (`Some(true)`: dark).
+    pub(crate) fn mode_sent_for_test(&self) -> Option<bool> {
+        self.mode_sent
+    }
+}
+
+/// The 0–1 RGB of `color` for `AppKit`.
+#[cfg(target_os = "macos")]
+fn rgb(color: Color) -> (f64, f64, f64) {
+    (f64::from(color.r), f64::from(color.g), f64::from(color.b))
+}
+
+impl App {
+    /// `Canvas: Open` (⇧⌘D): asks the application layer to open the canvas window for this
+    /// window's project (B7, B12, B13).
+    pub(in crate::app) fn open_canvas(&mut self) {
+        self.link
+            .shared
+            .request(Request::OpenCanvas(self.canvas_project()));
+    }
+
+    /// The project folder of this window for the canvas: the opened local folder, or `None` on
+    /// the start page and in a window on a remote host.
+    pub(crate) fn canvas_project(&self) -> Option<PathBuf> {
+        let root = self.editor.root()?;
+        (!winc_backend::is_remote(root)).then(|| root.to_path_buf())
+    }
+
+    /// Runs `actions` (the first that runs wins) for the canvas window, as the key that it
+    /// forwarded or the menu item would here (B10, B11).
+    pub(crate) fn run_canvas_actions(&mut self, actions: &[Action]) -> bool {
+        let modal = self.settings.open
+            || self.overlays.form_dialog.is_some()
+            || self.overlays.alert.is_some();
+        if modal {
+            return false;
+        }
+        let done = actions
+            .iter()
+            .any(|&action| self.run_action(self.keyboard_action(action)));
+        self.request_redraw();
+        done
+    }
+
+    /// The look of this window, for the canvas window.
+    pub(crate) fn canvas_look(&self) -> Look {
+        Look::of(&self.palette)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stroke(spec: &str) -> Stroke {
+        keymap::parse_spec(spec).unwrap().0
+    }
+
+    #[test]
+    fn page_messages_parse() {
+        assert_eq!(
+            parse_message(r#"{"type":"ready"}"#),
+            Some(PageMessage::Ready)
+        );
+        assert_eq!(
+            parse_message(r#"{"type":"retry"}"#),
+            Some(PageMessage::Retry)
+        );
+        assert_eq!(
+            parse_message(r#"{"type":"title","title":"fracta"}"#),
+            Some(PageMessage::Title("fracta".to_owned()))
+        );
+        let key = r#"{"type":"key","key":"P","code":"KeyP","meta":true,"shift":true,"alt":false,"ctrl":false}"#;
+        assert_eq!(
+            parse_message(key),
+            Some(PageMessage::Key(stroke("shift+cmd+p")))
+        );
+        // Only ⌘ keys are Meru's.
+        let plain = r#"{"type":"key","key":"p","code":"KeyP","meta":false}"#;
+        assert_eq!(parse_message(plain), None);
+        assert_eq!(parse_message("{}"), None);
+        assert_eq!(parse_message("not json"), None);
+    }
+
+    #[test]
+    fn forwarded_keys_use_the_us_key_and_their_modifiers() {
+        let none = (false, false, false);
+        assert_eq!(stroke_of("p", "KeyP", none), Some(stroke("cmd+p")));
+        assert_eq!(
+            stroke_of("π", "KeyP", (false, true, false)),
+            Some(stroke("alt+cmd+p"))
+        );
+        assert_eq!(stroke_of(",", "Comma", none), Some(stroke("cmd+,")));
+        assert_eq!(stroke_of("1", "Digit1", none), Some(stroke("cmd+1")));
+        assert_eq!(
+            stroke_of("~", "Backquote", (true, false, false)),
+            Some(stroke("shift+cmd+`"))
+        );
+        assert_eq!(
+            stroke_of("ArrowLeft", "ArrowLeft", none),
+            Some(stroke("cmd+left"))
+        );
+        assert_eq!(stroke_of("F5", "F5", none), Some(stroke("cmd+f5")));
+        // No `code` (some keyboards): the typed key.
+        assert_eq!(stroke_of("j", "", none), Some(stroke("cmd+j")));
+        assert_eq!(stroke_of("Unidentified", "", none), None);
+    }
+
+    /// B10, B11: what the canvas's ⌘ keys do in Meru's VS Code keymap.
+    #[test]
+    fn canvas_keys_route_to_meru() {
+        keymap::install(keymap::Preset::VsCode, &keymap::Custom::default());
+        let route = |spec: &str| route_stroke(stroke(spec));
+        assert_eq!(route("shift+cmd+d"), Route::Front);
+        assert_eq!(route("cmd+w"), Route::Close);
+        assert_eq!(route("cmd+`"), Route::NextWindow);
+        assert_eq!(route("shift+cmd+`"), Route::NextWindow);
+        assert_eq!(route("cmd+q"), Route::InApp(vec![Action::Quit]));
+        assert_eq!(route("cmd+,"), Route::InApp(vec![Action::Settings]));
+        let first = |spec: &str| match route(spec) {
+            Route::InCode(actions) => actions.first().copied(),
+            other => panic!("{spec}: {other:?}"),
+        };
+        assert_eq!(first("shift+cmd+p"), Some(Action::ShowCommands));
+        assert_eq!(first("cmd+p"), Some(Action::QuickOpen));
+        assert_eq!(first("alt+cmd+b"), Some(Action::ToggleRightPanel));
+        assert_eq!(first("cmd+j"), Some(Action::ToggleBottomPanel));
+        // A key that Meru's keymap does not use outside the editor goes to the menu bar.
+        assert_eq!(route("cmd+m"), Route::Menu(stroke("cmd+m")));
+        // The Edit menu, picked with the pointer, edits in the web view.
+        assert_eq!(route_actions(vec![Action::Undo]), Route::Edit("undo:"));
+        assert_eq!(route_actions(vec![Action::Paste]), Route::Edit("paste:"));
+        assert_eq!(route_actions(vec![Action::CloseWindow]), Route::Close);
+        assert_eq!(route("ctrl+cmd+1"), Route::Menu(stroke("ctrl+cmd+1")));
+    }
+
+    /// B12, B14: the canvas id of a project is remembered once, also when the window moved on to
+    /// another project before the canvas was made.
+    #[test]
+    fn project_canvases_are_remembered_once() {
+        let mut canvas = Canvas::new(None);
+        let fracta = PathBuf::from("/Users/me/apps/fracta");
+        canvas.set_project_for_test(Some(PathBuf::from("/Users/me/apps/other")));
+        let opened = |id: &str| CanvasEvent::Opened(0, Some(fracta.clone()), Ok(id.to_owned()));
+        assert_eq!(
+            canvas.event(opened("RZWhJ0R8Kp")),
+            Some(Followup::Remember(fracta.clone(), "RZWhJ0R8Kp".to_owned()))
+        );
+        assert_eq!(canvas.event(opened("RZWhJ0R8Kp")), None);
+        // Without a project (the canvas list) there is nothing to remember.
+        assert_eq!(
+            canvas.event(CanvasEvent::Opened(0, None, Ok("x".to_owned()))),
+            None
+        );
+        // Messages of the page.
+        assert_eq!(
+            canvas.event(CanvasEvent::Message(
+                r#"{"type":"title","title":"fracta"}"#.to_owned()
+            )),
+            None
+        );
+        let key = r#"{"type":"key","key":"p","code":"KeyP","meta":true,"shift":false,"alt":false,"ctrl":false}"#;
+        keymap::install(keymap::Preset::VsCode, &keymap::Custom::default());
+        assert_eq!(
+            canvas.event(CanvasEvent::Message(key.to_owned())),
+            Some(Followup::Route(Route::InCode(vec![Action::QuickOpen])))
+        );
+    }
+
+    // The interface language is the process's (other tests read it): compare with the catalog.
+    #[test]
+    fn titles_name_the_project() {
+        let fracta = window_title(Some(Path::new("/Users/me/apps/fracta")));
+        assert!(fracta.ends_with(" — fracta"), "{fracta}");
+        assert_eq!(
+            fracta,
+            winc_i18n::t!("canvas-window-title", project = "fracta")
+        );
+        assert_eq!(
+            window_title(None),
+            winc_i18n::t!("canvas-window-title-plain")
+        );
+        assert_eq!(project_name(Path::new("/")), None);
+    }
+
+    #[test]
+    fn own_pages_escape_and_offer_the_retry() {
+        let look = FALLBACK;
+        let starting = page_html(&Page::Starting, &look);
+        assert!(starting.contains(&escape(winc_i18n::t!("canvas-starting"))));
+        assert!(!starting.contains("<button"));
+        let failed = page_html(
+            &Page::Failed(
+                "Node <26> was not found".to_owned(),
+                vec!["line <1>".to_owned()],
+            ),
+            &look,
+        );
+        assert!(failed.contains("Node &lt;26&gt; was not found"));
+        assert!(failed.contains("line &lt;1&gt;"));
+        assert!(failed.contains(&escape(winc_i18n::t!("canvas-try-again"))));
+        assert!(failed.contains("messageHandlers.meruCanvas.postMessage"));
+        let stopped = page_html(&Page::Stopped(vec![]), &look);
+        assert!(stopped.contains(&escape(winc_i18n::t!("canvas-stopped-title"))));
+        assert!(stopped.contains(&escape(winc_i18n::t!("canvas-restart"))));
+    }
+}

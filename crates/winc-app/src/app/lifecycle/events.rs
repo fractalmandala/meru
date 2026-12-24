@@ -978,6 +978,8 @@ impl App {
                     self.request_redraw();
                 }
             }
+            // The application layer takes these before any window (`crate::winc`).
+            UserEvent::Canvas(_) => {}
             #[cfg(target_os = "macos")]
             UserEvent::CommandMenu(tag) => self.run_command_menu(tag),
             #[cfg(not(target_os = "macos"))]

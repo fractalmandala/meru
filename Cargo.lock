@@ -1548,6 +1548,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "meru-canvas"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "meru-design",
+ "serde_json",
+]
+
+[[package]]
 name = "meru-design"
 version = "0.0.0"
 dependencies = [
@@ -3369,6 +3378,7 @@ dependencies = [
  "cpui-render",
  "ed25519-dalek",
  "libc",
+ "meru-canvas",
  "meru-design",
  "notify",
  "objc2 0.6.5",

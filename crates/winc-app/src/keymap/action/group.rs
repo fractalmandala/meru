@@ -228,6 +228,7 @@ impl Action {
             ToggleSidebar
             | ToggleRightPanel
             | ToggleBottomPanel
+            | CanvasOpen
             | FocusSidebar
             | ShowFiles
             | ShowOutline
