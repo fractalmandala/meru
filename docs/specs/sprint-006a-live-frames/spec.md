@@ -3,7 +3,7 @@ title: Live frames of the Svelte app on the canvas
 type: spec
 sprint: "006a"
 backlog: X-03
-status: draft
+status: approved
 created: 2026-12-24
 updated: 2026-12-25
 ---
