@@ -29,8 +29,21 @@ const HANDLER_NAME: &str = "meruSurface";
 /// asks [`is_canvas_window`].
 const CANVAS_WINDOW_ID: &str = "dev.fractaldesign.meru.canvas";
 
+/// Who posted a script message: whether it was the page's main frame, and that frame's security
+/// origin as `protocol://host[:port]` (empty for an opaque origin or a missing frame).
+///
+/// The canvas window accepts a message only from the frame that it expects (see
+/// `crate::app::canvas::accepts`); the Design surface (`meruSurface`) does not look at it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScriptFrame {
+    /// `WKFrameInfo.isMainFrame`.
+    pub main_frame: bool,
+    /// `WKFrameInfo.securityOrigin`, as `protocol://host[:port]`.
+    pub origin: String,
+}
+
 /// 从 `WebView` 发往 Rust 的消息回调类型。
-type MessageCallback = Box<dyn Fn(String) + Send + 'static>;
+type MessageCallback = Box<dyn Fn(String, ScriptFrame) + Send + 'static>;
 
 /// [`DesignWebView`] 与 [`MeruScriptMessageHandler`] 共享的回调状态。
 struct CallbackState {
@@ -95,17 +108,21 @@ impl DesignWebView {
     ///
     /// 只能在主线程调用；窗口不是 `AppKit` 窗口或 `WebKit` 不可用时返回 `None`。
     pub fn new(window: &Window, on_message: impl Fn(String) + Send + 'static) -> Option<Self> {
-        Self::with_handler(window, HANDLER_NAME, on_message)
+        Self::with_handler(window, HANDLER_NAME, move |text, _| on_message(text))
     }
 
     /// Like [`Self::new`], with the script message handler `handler_name`
-    /// (`window.webkit.messageHandlers.<handler_name>`).
+    /// (`window.webkit.messageHandlers.<handler_name>`), and with the frame that posted each
+    /// message ([`ScriptFrame`]).
+    ///
+    /// `WebKit` gives a handler to every frame of the page, `<iframe>`s too, and has no way to
+    /// give it to the main frame only, so `on_message` must check the frame itself.
     ///
     /// Main thread only; `None` when the window is not an `AppKit` window or `WebKit` is missing.
     pub fn with_handler(
         window: &Window,
         handler_name: &'static str,
-        on_message: impl Fn(String) + Send + 'static,
+        on_message: impl Fn(String, ScriptFrame) + Send + 'static,
     ) -> Option<Self> {
         let content_view = super::ns_view(window)?;
         ensure_webkit_loaded();
@@ -508,6 +525,8 @@ fn handle_script_message(state: &CallbackState, message: &AnyObject) {
     let Some(text) = text else {
         return;
     };
+    // SAFETY: as above, `message` is a live `WKScriptMessage` on the main thread.
+    let frame = unsafe { script_frame(message) };
 
     let cb = state
         .callback
@@ -517,7 +536,7 @@ fn handle_script_message(state: &CallbackState, message: &AnyObject) {
     let Some(cb) = cb else {
         return;
     };
-    cb(text);
+    cb(text, frame);
 
     if !state.closed.load(Ordering::Acquire)
         && let Ok(mut guard) = state.callback.lock()
@@ -525,6 +544,53 @@ fn handle_script_message(state: &CallbackState, message: &AnyObject) {
         && guard.is_none()
     {
         *guard = Some(cb);
+    }
+}
+
+/// The frame that posted `message`: `frameInfo.isMainFrame` and `frameInfo.securityOrigin`.
+///
+/// # Safety
+///
+/// `message` must be a live `WKScriptMessage`, used on the main thread.
+unsafe fn script_frame(message: &AnyObject) -> ScriptFrame {
+    let unknown = ScriptFrame {
+        main_frame: false,
+        origin: String::new(),
+    };
+    // SAFETY: by the caller, `message` is a live `WKScriptMessage`. `frameInfo` (`WKFrameInfo`),
+    // `isMainFrame`, `securityOrigin` (`WKSecurityOrigin`, macOS 10.11), `protocol`, `host` and
+    // `port` (`NSInteger`) are public; every object is checked for nil before it is used.
+    unsafe {
+        let info: *mut AnyObject = msg_send![message, frameInfo];
+        let Some(info) = info.as_ref() else {
+            return unknown;
+        };
+        let main: Bool = msg_send![info, isMainFrame];
+        let origin: *mut AnyObject = msg_send![info, securityOrigin];
+        let Some(origin) = origin.as_ref() else {
+            return ScriptFrame {
+                main_frame: main.as_bool(),
+                ..unknown
+            };
+        };
+        let text = |object: *mut AnyObject| object.as_ref().and_then(|s| rust_string(s));
+        let protocol = text(msg_send![origin, protocol]).unwrap_or_default();
+        let host = text(msg_send![origin, host]).unwrap_or_default();
+        let port: isize = msg_send![origin, port];
+        ScriptFrame {
+            main_frame: main.as_bool(),
+            origin: origin_text(&protocol, &host, port),
+        }
+    }
+}
+
+/// `protocol://host:port` of a security origin; no `:port` for port 0 (the protocol's own), and
+/// empty for an opaque origin (no protocol).
+fn origin_text(protocol: &str, host: &str, port: isize) -> String {
+    match (protocol.is_empty(), port) {
+        (true, _) => String::new(),
+        (false, 0) => format!("{protocol}://{host}"),
+        (false, port) => format!("{protocol}://{host}:{port}"),
     }
 }
 
@@ -657,4 +723,23 @@ unsafe extern "C" {
         context: *mut c_void,
         work: extern "C" fn(*mut c_void),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::origin_text;
+
+    #[test]
+    fn origins_read_as_the_page_writes_them() {
+        assert_eq!(
+            origin_text("http", "127.0.0.1", 52011),
+            "http://127.0.0.1:52011"
+        );
+        assert_eq!(
+            origin_text("https", "example.com", 0),
+            "https://example.com"
+        );
+        // An opaque origin (a `srcdoc` frame, a sandboxed frame, a page without a base address).
+        assert_eq!(origin_text("", "", 0), "");
+    }
 }

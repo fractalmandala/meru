@@ -99,7 +99,16 @@ fn canvas_follows_the_mode_and_its_pages_use_meru_colors() {
     canvas.set_look(dark);
     // Before the page is ready nothing is sent: `window.__meru` does not exist yet.
     assert_eq!(canvas.mode_sent_for_test(), None);
-    let ready = || CanvasEvent::Message(r#"{"type":"ready"}"#.to_owned());
+    canvas.set_server_origin_for_test("http://127.0.0.1:52011");
+    let ready = || {
+        CanvasEvent::Message(
+            r#"{"type":"ready"}"#.to_owned(),
+            crate::app::canvas::MessageFrom {
+                main_frame: true,
+                origin: "http://127.0.0.1:52011".to_owned(),
+            },
+        )
+    };
     assert_eq!(canvas.event(ready()), None);
     assert_eq!(canvas.mode_sent_for_test(), Some(true));
     canvas.set_look(light);
@@ -129,7 +138,7 @@ fn canvas_follows_the_mode_and_its_pages_use_meru_colors() {
     let dir = std::env::var_os("WINC_SNAPSHOT_DIR").map(PathBuf::from);
     for (name, page) in &pages {
         for (mode, look) in [("dark", &dark), ("light", &light)] {
-            let html = page_html(page, look);
+            let html = page_html(page, look, "0123456789abcdef");
             assert!(html.contains(if look.dark {
                 "color-scheme:dark"
             } else {
@@ -145,4 +154,55 @@ fn canvas_follows_the_mode_and_its_pages_use_meru_colors() {
             }
         }
     }
+}
+
+/// `editor.quitOnLastWindowClose` (fix round 1): closing the last code window does not quit
+/// Meru while the canvas window is open; Meru quits when the last window of either kind closes.
+#[test]
+fn the_last_window_of_either_kind_quits() {
+    let dir = search_folder("canvas-last-window");
+    let file = dir.join("src/main.rs");
+
+    // The canvas window is open: closing the code window only hides it.
+    let mut winc = Winc::new(None, None);
+    let a = winc.add_detached(app_with(&file, false));
+    winc.app(a).config.quit_on_last_window_close = Some(true);
+    winc.set_canvas_open_for_test(true);
+    winc.settle_for_test();
+    winc.app(a).request_close_window();
+    let (_, exit) = winc.settle_for_test();
+    assert!(!exit, "Meru quit with the canvas window open");
+    assert!(winc.app(a).window.hidden && !winc.app(a).closing.quit_requested);
+    // Then the canvas window closes too: that was the last window, Meru quits.
+    winc.close_canvas_for_test();
+    let (_, exit) = winc.settle_for_test();
+    assert!(exit, "Meru did not quit with its last window");
+
+    // The other way round: the canvas window closes first, the code window stays.
+    let mut winc = Winc::new(None, None);
+    let b = winc.add_detached(app_with(&file, false));
+    winc.app(b).config.quit_on_last_window_close = Some(true);
+    winc.set_canvas_open_for_test(true);
+    winc.settle_for_test();
+    winc.close_canvas_for_test();
+    let (_, exit) = winc.settle_for_test();
+    assert!(!exit && !winc.app(b).closing.quit_requested);
+    // ... and then the code window is the last window: Meru quits.
+    winc.app(b).request_close_window();
+    let (_, exit) = winc.settle_for_test();
+    assert!(exit, "the last code window did not quit Meru");
+
+    // Without the setting, closing both quits nothing (macOS keeps Meru in the Dock).
+    if cfg!(target_os = "macos") {
+        let mut winc = Winc::new(None, None);
+        let c = winc.add_detached(app_with(&file, false));
+        winc.app(c).config.quit_on_last_window_close = Some(false);
+        winc.set_canvas_open_for_test(true);
+        winc.settle_for_test();
+        winc.app(c).request_close_window();
+        winc.close_canvas_for_test();
+        let (_, exit) = winc.settle_for_test();
+        assert!(!exit && !winc.app(c).closing.quit_requested);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

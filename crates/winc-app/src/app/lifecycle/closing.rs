@@ -151,8 +151,10 @@ impl App {
         if self.config.confirm_close != Some(true) || self.window.hidden {
             return false;
         }
-        let quits =
-            request == CloseRequest::Quit || !self.link.shared.others() && self.last_window_quits();
+        let quits = request == CloseRequest::Quit
+            || !self.link.shared.others()
+                && !self.link.shared.canvas_open()
+                && self.last_window_quits();
         let (message, button) = if quits {
             (t!("close-confirm-quit"), t!("cmd-quit"))
         } else {
@@ -181,7 +183,10 @@ impl App {
 
     /// 关闭最后一个窗口是否退出应用：macOS 以外的平台上总是退出，macOS 上按设置
     /// `editor.quitOnLastWindowClose`。
-    fn last_window_quits(&self) -> bool {
+    ///
+    /// The canvas window counts as a window too: Meru quits when the last window of either kind
+    /// closes (see [`Shared::canvas_open`](crate::winc::Shared::canvas_open)).
+    pub(crate) fn last_window_quits(&self) -> bool {
         !cfg!(target_os = "macos") || self.config.quit_on_last_window_close == Some(true)
     }
 
@@ -192,7 +197,8 @@ impl App {
     /// 相同，关闭最后一个窗口就是退出。还有别的窗口时只关闭当前窗口。开着目录的窗口与退出一样不逐个询问，未保存的内容写入备份；没开目录的窗口逐个
     /// 询问。窗口关闭后其中的终端随之结束，有程序在运行时先确认。
     fn close_window_confirmed(&mut self) {
-        if self.link.shared.others() || !self.last_window_quits() {
+        let others = self.link.shared.others() || self.link.shared.canvas_open();
+        if others || !self.last_window_quits() {
             if !self.confirm_terminal_quit(CloseRequest::CloseWindow) {
                 self.request_close(CloseRequest::CloseWindow);
             }

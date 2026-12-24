@@ -3,14 +3,16 @@
 //!
 //! - [`resolve_doop_dir`] finds the Doop folder, [`find_node`] a Node that is new enough.
 //! - [`DoopServer::start`] starts `node server/index.ts` in its own process group on a free port of
-//!   `127.0.0.1`, with a fresh secret, the data folder and Meru's process id (the server stops by
-//!   itself when that process is gone). It waits until the server answers, keeps the last
+//!   `127.0.0.1`, with a fresh secret in a private file, the data folder and Meru's process id (the
+//!   server stops by itself when that process is gone). It waits until the server answers, keeps the last
 //!   [`LOG_LINES`] lines of its output, and stops the whole process group when it is dropped.
 //! - [`DoopClient`] makes and checks canvases through the server's `/meru/canvases` routes and
 //!   builds the sign-in address that the canvas window loads.
 //!
 //! The start contract is Doop's (`server/meruEnv.ts`, `server/meru.ts`): `MERU_DOOP_PORT`,
-//! `MERU_DOOP_DATA`, `MERU_DOOP_SECRET`, `MERU_PARENT_PID`, with `NODE_ENV=production`.
+//! `MERU_DOOP_DATA`, `MERU_DOOP_SECRET_FILE`, `MERU_PARENT_PID`, with `NODE_ENV=production`. The
+//! secret is never in the server's environment or arguments: the server reads the file and
+//! deletes it at boot ([`write_secret_file`]).
 
 mod http;
 
@@ -34,6 +36,10 @@ pub const DEV_DOOP_DIR: &str = "/Users/amrit/fractaldesign/apps/doop";
 
 /// How long [`DoopServer::start`] waits for the server to answer by default.
 pub const READY_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The folder in the data folder that holds the secret file between the start and the moment the
+/// server reads it (see [`write_secret_file`]).
+pub const SECRET_DIR: &str = "meru-start";
 
 /// How long a stopped server gets to close its database before the group is killed.
 const STOP_GRACE: Duration = Duration::from_secs(4);
@@ -192,9 +198,16 @@ pub fn find_node() -> Result<PathBuf, StartError> {
     }))
 }
 
-/// A random secret of 64 hex digits for `MERU_DOOP_SECRET`.
+/// A random secret of 64 hex digits for the server (see [`write_secret_file`]).
 fn new_secret() -> String {
-    let mut bytes = [0u8; 32];
+    random_hex(32)
+}
+
+/// `len` random bytes from the system's random source, as `2 * len` hex digits: the server's
+/// secret, and the nonce of Meru's own pages in the canvas window.
+#[must_use]
+pub fn random_hex(len: usize) -> String {
+    let mut bytes = vec![0u8; len];
     let random = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes));
     if random.is_err() {
         // No `/dev/urandom` (not a Unix system): the standard library's hasher keys come from the
@@ -203,10 +216,63 @@ fn new_secret() -> String {
         for chunk in bytes.chunks_mut(8) {
             let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
             hasher.write_u128(Instant::now().elapsed().as_nanos());
-            chunk.copy_from_slice(&hasher.finish().to_le_bytes());
+            let n = chunk.len();
+            chunk.copy_from_slice(&hasher.finish().to_le_bytes()[..n]);
         }
     }
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Writes `secret` into a new file in `<data_dir>/meru-start` ([`SECRET_DIR`]) for
+/// `MERU_DOOP_SECRET_FILE`, and returns its path.
+///
+/// The folder is made (or set) to mode `0700`, and the file is made with mode `0600` in the same
+/// call that creates it (`O_CREAT | O_EXCL`), so no moment exists when another user could read
+/// it, and an existing file is never written through. The server deletes the file when it reads
+/// it; [`DoopServer`] deletes it too if the server never did.
+///
+/// # Errors
+///
+/// Returns an error when the folder or the file cannot be made or written.
+pub fn write_secret_file(data_dir: &Path, secret: &str) -> Result<PathBuf, StartError> {
+    use std::io::Write;
+    let dir = data_dir.join(SECRET_DIR);
+    let failed = |e: std::io::Error| {
+        StartError::new(format!(
+            "The canvas server's start file could not be made in {}: {e}",
+            dir.display()
+        ))
+    };
+    let mut folder = std::fs::DirBuilder::new();
+    folder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        folder.mode(0o700);
+        folder.create(&dir).map_err(failed)?;
+        // A folder that was there already keeps its mode: make it private too.
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(failed)?;
+    }
+    #[cfg(not(unix))]
+    folder.create(&dir).map_err(failed)?;
+    let path = dir.join(format!("secret-{}", random_hex(8)));
+    let mut file = std::fs::OpenOptions::new();
+    file.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        file.mode(0o600);
+    }
+    let mut file = file.open(&path).map_err(failed)?;
+    if let Err(e) = file
+        .write_all(secret.as_bytes())
+        .and_then(|()| file.sync_all())
+    {
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+        return Err(failed(e));
+    }
+    Ok(path)
 }
 
 /// A port on `127.0.0.1` that nothing listens on right now.
@@ -270,6 +336,8 @@ pub struct DoopServer {
     pid: u32,
     port: u16,
     secret: String,
+    /// The secret file of the start; the server deletes it at boot, [`Self::stop`] if it did not.
+    secret_file: PathBuf,
     log: Log,
     /// Set once Meru stops the server itself: the watcher then does not report an exit.
     stopping: Arc<AtomicBool>,
@@ -333,6 +401,7 @@ impl DoopServer {
     /// Spawns `node server/index.ts` in its own process group, with readers for its output.
     fn spawn(options: &Options, port: u16) -> Result<DoopServer, StartError> {
         let secret = new_secret();
+        let secret_file = write_secret_file(&options.data_dir, &secret)?;
         let mut command = Command::new(&options.node);
         command
             .arg(Path::new("server").join("index.ts"))
@@ -340,7 +409,9 @@ impl DoopServer {
             .env("NODE_ENV", "production")
             .env("MERU_DOOP_PORT", port.to_string())
             .env("MERU_DOOP_DATA", &options.data_dir)
-            .env("MERU_DOOP_SECRET", &secret)
+            .env("MERU_DOOP_SECRET_FILE", &secret_file)
+            // A secret in Meru's own environment would be the server's too (`ps eww`).
+            .env_remove("MERU_DOOP_SECRET")
             .env("MERU_PARENT_PID", options.parent_pid.to_string())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -350,12 +421,16 @@ impl DoopServer {
             use std::os::unix::process::CommandExt;
             command.process_group(0);
         }
-        let mut child = command.spawn().map_err(|e| {
-            StartError::new(format!(
-                "The canvas server could not be started with {}: {e}",
-                options.node.display()
-            ))
-        })?;
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(e) => {
+                let _ = std::fs::remove_file(&secret_file);
+                return Err(StartError::new(format!(
+                    "The canvas server could not be started with {}: {e}",
+                    options.node.display()
+                )));
+            }
+        };
         let log: Log = Arc::new(Mutex::new(VecDeque::new()));
         let mut readers = Vec::new();
         let streams: [Option<Box<dyn Read + Send>>; 2] = [
@@ -389,6 +464,7 @@ impl DoopServer {
             child: Arc::new(Mutex::new(child)),
             port,
             secret,
+            secret_file,
             log,
             stopping: Arc::new(AtomicBool::new(false)),
             readers,
@@ -417,6 +493,15 @@ impl DoopServer {
                 Duration::from_secs(2),
             );
             if probe.is_ok_and(|r| r.status == 200) {
+                // The server read and deleted the file at boot; a server that did not gets no
+                // second chance to leave the secret on disk.
+                if self.secret_file.exists() {
+                    let _ = std::fs::remove_file(&self.secret_file);
+                    push_line(
+                        &self.log,
+                        "[meru] the canvas server left its secret file; Meru deleted it".to_owned(),
+                    );
+                }
                 return Ok(self);
             }
             if Instant::now() >= deadline {
@@ -539,6 +624,8 @@ impl DoopServer {
         let _ = child.kill();
         let _ = child.wait();
         drop(child);
+        // A server that stopped before it read its secret file leaves it behind.
+        let _ = std::fs::remove_file(&self.secret_file);
         if let Some(watcher) = self.watcher.take() {
             let _ = watcher.join();
         }
@@ -717,6 +804,43 @@ mod tests {
         assert_eq!(a.len(), 64);
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn random_values_have_their_length() {
+        for len in [1, 8, 13, 16, 32] {
+            let value = random_hex(len);
+            assert_eq!(value.len(), 2 * len);
+            assert!(value.chars().all(|c| c.is_ascii_hexdigit()));
+        }
+        assert_ne!(random_hex(16), random_hex(16));
+    }
+
+    /// The secret file is made private in the call that creates it, next to other ones.
+    #[cfg(unix)]
+    #[test]
+    fn secret_files_are_private_and_new() {
+        use std::os::unix::fs::PermissionsExt;
+        let data = std::env::temp_dir().join(format!("meru-canvas-secret-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let first = write_secret_file(&data, "abc").unwrap();
+        let second = write_secret_file(&data, "def").unwrap();
+        assert_ne!(first, second);
+        assert_eq!(first.parent(), Some(data.join(SECRET_DIR).as_path()));
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), "abc");
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&first), 0o600);
+        assert_eq!(mode(&data.join(SECRET_DIR)), 0o700);
+        // A folder that was open to others is made private again.
+        std::fs::set_permissions(
+            data.join(SECRET_DIR),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        let third = write_secret_file(&data, "ghi").unwrap();
+        assert_eq!(mode(&data.join(SECRET_DIR)), 0o700);
+        assert_eq!(mode(&third), 0o600);
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]

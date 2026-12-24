@@ -262,6 +262,8 @@ pub struct Shared {
     documents: RefCell<Vec<(WindowKey, PathBuf)>>,
     /// 窗口的个数（含关着、等着从程序坞叫回来的窗口）。
     count: Cell<usize>,
+    /// Whether the canvas window (sprint 005) is open; refreshed with `count`.
+    canvas_open: Cell<bool>,
     requests: RefCell<Vec<Request>>,
     /// 文件树里剪切的各项：剪贴板里还是这些文件时，粘贴到文件树是把它们移过去（之后清掉）。
     ///
@@ -407,6 +409,12 @@ impl Shared {
     /// 是否还有别的窗口。
     pub fn others(&self) -> bool {
         self.count.get() > 1
+    }
+
+    /// Whether the canvas window is open: closing the last code window then does not quit Meru
+    /// (`editor.quitOnLastWindowClose`).
+    pub fn canvas_open(&self) -> bool {
+        self.canvas_open.get()
     }
 
     /// 记录请求 `request`，由 [`Winc`] 在处理完当前事件后执行。
@@ -834,6 +842,7 @@ impl Winc {
             .filter(|slot| !slot.app.is_settings_window())
             .count();
         self.shared.count.set(editors);
+        self.shared.canvas_open.set(self.canvas.is_open());
         let windows =
             || (self.windows.iter()).filter_map(|slot| Some((slot.key, slot.app.system_window()?)));
         let same = {

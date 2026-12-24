@@ -34,11 +34,20 @@ use crate::winc::{Envelope, Recipient, Request};
 /// The script message handler of the canvas page (`window.webkit.messageHandlers.meruCanvas`).
 pub(crate) const HANDLER: &str = "meruCanvas";
 
+/// The frame that posted a message to `meruCanvas` (`WKScriptMessage.frameInfo`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageFrom {
+    /// The page's main frame (not an `<iframe>`).
+    pub main_frame: bool,
+    /// The frame's security origin, `protocol://host[:port]`; empty when opaque.
+    pub origin: String,
+}
+
 /// Events of the canvas window and its server, sent back to the event loop.
 #[derive(Debug)]
 pub enum CanvasEvent {
-    /// A message of the page, as the JSON string that it posted.
-    Message(String),
+    /// A message of the page, as the JSON string that it posted, and the frame that posted it.
+    Message(String, MessageFrom),
     /// The server of start `.0` is running, or could not start.
     Started(
         u64,
@@ -59,8 +68,9 @@ pub(crate) enum PageMessage {
     Title(String),
     /// A ⌘ key that the canvas did not use.
     Key(Stroke),
-    /// Try Again or Restart on Meru's own error pages.
-    Retry,
+    /// Try Again (`retry`) or Restart (`restart`) on Meru's own error pages, with the page's
+    /// nonce.
+    Retry(Option<String>),
 }
 
 /// Reads a message that the page posted; `None` for anything else.
@@ -70,7 +80,7 @@ pub(crate) fn parse_message(text: &str) -> Option<PageMessage> {
     let flag = |name: &str| json.get(name).and_then(serde_json::Value::as_bool) == Some(true);
     match field("type")? {
         "ready" => Some(PageMessage::Ready),
-        "retry" => Some(PageMessage::Retry),
+        "retry" | "restart" => Some(PageMessage::Retry(field("nonce").map(str::to_owned))),
         "title" => Some(PageMessage::Title(field("title")?.to_owned())),
         "key" if flag("meta") => {
             let stroke = stroke_of(
@@ -81,6 +91,37 @@ pub(crate) fn parse_message(text: &str) -> Option<PageMessage> {
             Some(PageMessage::Key(stroke))
         }
         _ => None,
+    }
+}
+
+/// Whether the canvas window takes `message` from the frame `from` (fix round 1 of sprint 005).
+///
+/// The handler `meruCanvas` is there for every frame of the page, and the frames of a canvas are
+/// HTML that anybody may have written. So only the main frame counts, and each kind of page may
+/// send only its own messages:
+///
+/// - the canvas page, from exactly `server` (`http://127.0.0.1:<port>` of the running server):
+///   `ready`, `title` and `key`;
+/// - Meru's own pages (`page_nonce` is the nonce of the one shown now): `retry` and `restart`,
+///   with that nonce. They are HTML strings without a base address, so their origin is opaque
+///   (empty), as it is for a sandboxed frame: the nonce is what tells them apart.
+pub(crate) fn accepts(
+    message: &PageMessage,
+    from: &MessageFrom,
+    server: Option<&str>,
+    page_nonce: Option<&str>,
+) -> bool {
+    if !from.main_frame {
+        return false;
+    }
+    match message {
+        PageMessage::Retry(nonce) => {
+            from.origin.is_empty()
+                && page_nonce.is_some_and(|page| !page.is_empty() && nonce.as_deref() == Some(page))
+        }
+        PageMessage::Ready | PageMessage::Title(_) | PageMessage::Key(_) => {
+            server.is_some_and(|server| from.origin == server)
+        }
     }
 }
 
@@ -317,8 +358,9 @@ pub(crate) enum Page {
     Stopped(Vec<String>),
 }
 
-/// The HTML of `page` in Meru's colors `look`. The button posts `{type:'retry'}` to Meru.
-pub(crate) fn page_html(page: &Page, look: &Look) -> String {
+/// The HTML of `page` in Meru's colors `look`. The button posts `{type:'retry'}` (Try Again) or
+/// `{type:'restart'}` (Restart) to Meru, with `nonce` (see [`accepts`]).
+pub(crate) fn page_html(page: &Page, look: &Look, nonce: &str) -> String {
     let (heading, body, log, button) = match page {
         Page::Starting => (
             winc_i18n::t!("canvas-starting").to_owned(),
@@ -360,9 +402,16 @@ pub(crate) fn page_html(page: &Page, look: &Look) -> String {
             escape(&tail.join("\n"))
         )
     };
+    let kind = if matches!(page, Page::Stopped(_)) {
+        "restart"
+    } else {
+        "retry"
+    };
+    // The nonce is hex digits: nothing in it needs escaping in the script or the attribute.
+    let nonce: String = nonce.chars().filter(char::is_ascii_hexdigit).collect();
     let button = button.map_or(String::new(), |label| {
         format!(
-            r#"<button onclick="window.webkit.messageHandlers.{HANDLER}.postMessage(JSON.stringify({{type:'retry'}}))">{}</button>"#,
+            r#"<button onclick="window.webkit.messageHandlers.{HANDLER}.postMessage(JSON.stringify({{type:'{kind}',nonce:'{nonce}'}}))">{}</button>"#,
             escape(label)
         )
     });
@@ -470,6 +519,14 @@ pub(crate) struct Canvas {
     focused: bool,
     /// The window's last size and place (B9).
     frame: Option<WindowFrame>,
+    /// `http://127.0.0.1:<port>` of the running server: the only origin whose page may send
+    /// `ready`, `title` and `key` ([`accepts`]).
+    origin: Option<String>,
+    /// The nonce of Meru's own page shown now; `None` while the canvas page is shown.
+    page_nonce: Option<String>,
+    /// Test only: the window counts as open (tests have no window).
+    #[cfg(test)]
+    open_for_test: bool,
 }
 
 impl Canvas {
@@ -489,6 +546,10 @@ impl Canvas {
             mode_sent: None,
             focused: false,
             frame: None,
+            origin: None,
+            page_nonce: None,
+            #[cfg(test)]
+            open_for_test: false,
         }
     }
 
@@ -505,6 +566,10 @@ impl Canvas {
 
     /// Whether the canvas window is open.
     pub(crate) fn is_open(&self) -> bool {
+        #[cfg(test)]
+        if self.open_for_test {
+            return true;
+        }
         #[cfg(target_os = "macos")]
         return self.window.is_some();
         #[cfg(not(target_os = "macos"))]
@@ -648,9 +713,14 @@ impl Canvas {
         let Some(send) = self.sender() else {
             return false;
         };
-        let view = crate::macos::DesignWebView::with_handler(&window, HANDLER, move |text| {
-            send(CanvasEvent::Message(text));
-        });
+        let view =
+            crate::macos::DesignWebView::with_handler(&window, HANDLER, move |text, frame| {
+                let from = MessageFrom {
+                    main_frame: frame.main_frame,
+                    origin: frame.origin,
+                };
+                send(CanvasEvent::Message(text, from));
+            });
         let Some(mut view) = view else {
             eprintln!("meru: WebKit is not available for the canvas window");
             return false;
@@ -681,29 +751,39 @@ impl Canvas {
         if self.shown.as_ref() == Some(&shown) {
             return;
         }
-        #[cfg(target_os = "macos")]
-        if let Some(open) = &mut self.window {
-            match &shown {
-                Shown::Page(page) => {
-                    open.view
-                        .load_html(&page_html(page, &self.look.unwrap_or(FALLBACK)));
-                    self.ready = false;
-                }
-                Shown::Opening(_) => {
-                    if !matches!(self.shown, Some(Shown::Page(Page::Starting))) {
-                        let look = self.look.unwrap_or(FALLBACK);
-                        open.view.load_html(&page_html(&Page::Starting, &look));
-                    }
-                }
-                Shown::Canvas(_) => {}
+        let page = match &shown {
+            Shown::Page(page) => Some(page.clone()),
+            Shown::Opening(_) if !matches!(self.shown, Some(Shown::Page(Page::Starting))) => {
+                Some(Page::Starting)
             }
+            Shown::Opening(_) | Shown::Canvas(_) => None,
+        };
+        if let Some(page) = page {
+            if matches!(shown, Shown::Page(_)) {
+                self.ready = false;
+            }
+            self.load_page(&page);
         }
         self.shown = Some(shown);
+    }
+
+    /// Loads Meru's own `page` in the window, with a new nonce for its button.
+    fn load_page(&mut self, page: &Page) {
+        let nonce = meru_canvas::random_hex(16);
+        #[cfg(target_os = "macos")]
+        if let Some(open) = &mut self.window {
+            let look = self.look.unwrap_or(FALLBACK);
+            open.view.load_html(&page_html(page, &look, &nonce));
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = page;
+        self.page_nonce = Some(nonce);
     }
 
     /// Starts the server on a background thread; the window shows "Starting the canvas…".
     fn start_server(&mut self) {
         self.run += 1;
+        self.origin = None;
         let run = self.run;
         self.show(Shown::Page(Page::Starting));
         let Some(send) = self.sender() else {
@@ -770,6 +850,7 @@ impl Canvas {
     fn load(&mut self, url: &str) {
         self.ready = false;
         self.mode_sent = None;
+        self.page_nonce = None;
         #[cfg(target_os = "macos")]
         if let Some(open) = &mut self.window {
             open.view.clear_last_url();
@@ -782,7 +863,30 @@ impl Canvas {
     /// Handles an event of the window's page or of the server.
     pub(crate) fn event(&mut self, event: CanvasEvent) -> Option<Followup> {
         match event {
-            CanvasEvent::Message(text) => match parse_message(&text)? {
+            CanvasEvent::Message(text, from) => match parse_message(&text)? {
+                message
+                    if !accepts(
+                        &message,
+                        &from,
+                        self.origin.as_deref(),
+                        self.page_nonce.as_deref(),
+                    ) =>
+                {
+                    eprintln!(
+                        "meru: the canvas window refused a page message from {} ({})",
+                        if from.origin.is_empty() {
+                            "an opaque origin"
+                        } else {
+                            &from.origin
+                        },
+                        if from.main_frame {
+                            "main frame"
+                        } else {
+                            "a frame inside the page"
+                        }
+                    );
+                    None
+                }
                 PageMessage::Ready => {
                     self.ready = true;
                     self.mode_sent = None;
@@ -792,7 +896,7 @@ impl Canvas {
                 // The window keeps "Canvas — <project>" (B17).
                 PageMessage::Title(_) => None,
                 PageMessage::Key(stroke) => Some(Followup::Route(route_stroke(stroke))),
-                PageMessage::Retry => {
+                PageMessage::Retry(_) => {
                     if !self.server_up() {
                         self.start_server();
                     }
@@ -801,6 +905,7 @@ impl Canvas {
             },
             CanvasEvent::Started(run, _) if run != self.run => None,
             CanvasEvent::Started(_, Ok(server)) => {
+                self.origin = Some(server.client().base_url());
                 self.server = Server::Running(server);
                 if self.is_open() {
                     self.shown = None;
@@ -846,6 +951,7 @@ impl Canvas {
             CanvasEvent::Exited(run, _) if run != self.run => None,
             CanvasEvent::Exited(_, log) => {
                 eprintln!("meru: the canvas server stopped");
+                self.origin = None;
                 self.show(Shown::Page(Page::Stopped(log)));
                 self.server = Server::Stopped;
                 None
@@ -868,9 +974,9 @@ impl Canvas {
             };
             open.window.set_theme(Some(theme));
             crate::macos::style_canvas_window(&open.window, rgb(look.bg));
-            if let Some(Shown::Page(page)) = &self.shown {
-                open.view.load_html(&page_html(page, &look));
-            }
+        }
+        if let Some(Shown::Page(page)) = self.shown.clone() {
+            self.load_page(&page);
         }
         self.sync_mode();
     }
@@ -926,6 +1032,10 @@ impl Canvas {
             drop(open.view);
             drop(open.window);
         }
+        #[cfg(test)]
+        {
+            self.open_for_test = false;
+        }
         self.focused = false;
         self.shown = None;
         self.ready = false;
@@ -944,6 +1054,7 @@ impl Canvas {
     pub(crate) fn stop_server(&mut self, wait: bool) {
         let server = std::mem::replace(&mut self.server, Server::Idle);
         self.run += 1;
+        self.origin = None;
         if let Server::Running(server) = server {
             if wait {
                 drop(server);
@@ -961,6 +1072,26 @@ impl Canvas {
     /// Test only: the window shows the canvas of `project`.
     pub(crate) fn set_project_for_test(&mut self, project: Option<PathBuf>) {
         self.project = project;
+    }
+
+    /// Test only: the window counts as open.
+    pub(crate) fn set_open_for_test(&mut self, open: bool) {
+        self.open_for_test = open;
+    }
+
+    /// Test only: the running server's address, as if it had started.
+    pub(crate) fn set_server_origin_for_test(&mut self, origin: &str) {
+        self.origin = Some(origin.to_owned());
+    }
+
+    /// Test only: the nonce of Meru's own page shown now.
+    pub(crate) fn page_nonce_for_test(&self) -> Option<&str> {
+        self.page_nonce.as_deref()
+    }
+
+    /// Test only: shows Meru's own `page` (as with no window: only the nonce changes).
+    pub(crate) fn show_page_for_test(&mut self, page: Page) {
+        self.show(Shown::Page(page));
     }
 
     /// Test only: the mode last given to the page (`Some(true)`: dark).
@@ -1029,7 +1160,11 @@ mod tests {
         );
         assert_eq!(
             parse_message(r#"{"type":"retry"}"#),
-            Some(PageMessage::Retry)
+            Some(PageMessage::Retry(None))
+        );
+        assert_eq!(
+            parse_message(r#"{"type":"restart","nonce":"ab12"}"#),
+            Some(PageMessage::Retry(Some("ab12".to_owned())))
         );
         assert_eq!(
             parse_message(r#"{"type":"title","title":"fracta"}"#),
@@ -1118,18 +1253,175 @@ mod tests {
             None
         );
         // Messages of the page.
+        canvas.set_server_origin_for_test(SERVER);
         assert_eq!(
             canvas.event(CanvasEvent::Message(
-                r#"{"type":"title","title":"fracta"}"#.to_owned()
+                r#"{"type":"title","title":"fracta"}"#.to_owned(),
+                from(true, SERVER)
             )),
             None
         );
-        let key = r#"{"type":"key","key":"p","code":"KeyP","meta":true,"shift":false,"alt":false,"ctrl":false}"#;
         keymap::install(keymap::Preset::VsCode, &keymap::Custom::default());
         assert_eq!(
-            canvas.event(CanvasEvent::Message(key.to_owned())),
+            canvas.event(CanvasEvent::Message(KEY_P.to_owned(), from(true, SERVER))),
             Some(Followup::Route(Route::InCode(vec![Action::QuickOpen])))
         );
+    }
+
+    const SERVER: &str = "http://127.0.0.1:52011";
+    const KEY_P: &str = r#"{"type":"key","key":"p","code":"KeyP","meta":true,"shift":false,"alt":false,"ctrl":false}"#;
+    const KEY_Q: &str = r#"{"type":"key","key":"q","code":"KeyQ","meta":true,"shift":false,"alt":false,"ctrl":false}"#;
+
+    fn from(main_frame: bool, origin: &str) -> MessageFrom {
+        MessageFrom {
+            main_frame,
+            origin: origin.to_owned(),
+        }
+    }
+
+    /// Fix round 1: who may say what. Only the main frame counts; the canvas page only from the
+    /// running server's origin, Meru's own pages only `retry`/`restart` with the nonce of the
+    /// page shown now.
+    #[test]
+    fn only_the_expected_frame_may_post() {
+        let key = parse_message(KEY_Q).unwrap();
+        let ready = PageMessage::Ready;
+        let title = PageMessage::Title("x".to_owned());
+        let retry = |nonce: Option<&str>| PageMessage::Retry(nonce.map(str::to_owned));
+        let server = Some(SERVER);
+
+        // The canvas page itself.
+        for message in [&key, &ready, &title] {
+            assert!(accepts(message, &from(true, SERVER), server, None));
+            assert!(accepts(message, &from(true, SERVER), server, Some("n1")));
+        }
+        // A frame inside the canvas (a frame's HTML), even of the same origin.
+        for message in [&key, &ready, &title, &retry(Some("n1"))] {
+            assert!(!accepts(message, &from(false, SERVER), server, Some("n1")));
+            assert!(!accepts(message, &from(false, ""), server, Some("n1")));
+        }
+        // Another origin as the main frame: another port, another host, `localhost`, opaque.
+        for origin in [
+            "http://127.0.0.1:52012",
+            "http://127.0.0.1",
+            "https://127.0.0.1:52011",
+            "http://localhost:52011",
+            "http://evil.example",
+            "",
+        ] {
+            assert!(
+                !accepts(&key, &from(true, origin), server, None),
+                "{origin}"
+            );
+            assert!(
+                !accepts(&ready, &from(true, origin), server, None),
+                "{origin}"
+            );
+        }
+        // No server running: no canvas page message at all.
+        assert!(!accepts(&key, &from(true, SERVER), None, None));
+        assert!(!accepts(&key, &from(true, ""), None, None));
+
+        // Meru's own pages: the button's message with the page's nonce, and nothing else.
+        assert!(accepts(
+            &retry(Some("n1")),
+            &from(true, ""),
+            server,
+            Some("n1")
+        ));
+        assert!(accepts(
+            &retry(Some("n1")),
+            &from(true, ""),
+            None,
+            Some("n1")
+        ));
+        assert!(!accepts(
+            &retry(Some("n0")),
+            &from(true, ""),
+            None,
+            Some("n1")
+        ));
+        assert!(!accepts(&retry(None), &from(true, ""), None, Some("n1")));
+        assert!(!accepts(&retry(Some("")), &from(true, ""), None, Some("")));
+        // The canvas page shows (no nonce): no retry, also from the server's own origin.
+        assert!(!accepts(
+            &retry(Some("n1")),
+            &from(true, SERVER),
+            server,
+            None
+        ));
+        assert!(!accepts(&retry(None), &from(true, SERVER), server, None));
+        // A page with an address (the server's, any other) never sends Meru's page's message,
+        // even with the right nonce: Meru's own pages have an opaque origin.
+        assert!(!accepts(
+            &retry(Some("n1")),
+            &from(true, SERVER),
+            server,
+            Some("n1")
+        ));
+        assert!(!accepts(
+            &retry(Some("n1")),
+            &from(true, "http://evil.example"),
+            None,
+            Some("n1")
+        ));
+        // Meru's own page has no keys.
+        assert!(!accepts(&key, &from(true, ""), None, Some("n1")));
+    }
+
+    /// The canvas window drops what [`accepts`] refuses: ⌘Q from a frame inside the canvas does
+    /// nothing, while the same key from the canvas page quits; a Restart from Meru's page needs
+    /// that page's nonce.
+    #[test]
+    fn refused_messages_do_nothing() {
+        keymap::install(keymap::Preset::VsCode, &keymap::Custom::default());
+        let mut canvas = Canvas::new(None);
+        let quit = |canvas: &mut Canvas, from: MessageFrom| {
+            canvas.event(CanvasEvent::Message(KEY_Q.to_owned(), from))
+        };
+        // Before the server runs, nobody may send a key.
+        assert_eq!(quit(&mut canvas, from(true, SERVER)), None);
+        canvas.set_server_origin_for_test(SERVER);
+        assert_eq!(quit(&mut canvas, from(false, SERVER)), None);
+        assert_eq!(quit(&mut canvas, from(false, "")), None);
+        assert_eq!(quit(&mut canvas, from(true, "http://127.0.0.1:1")), None);
+        assert_eq!(
+            quit(&mut canvas, from(true, SERVER)),
+            Some(Followup::Route(Route::InApp(vec![Action::Quit])))
+        );
+
+        // Meru's own page gets a new nonce each time it is shown.
+        canvas.show_page_for_test(Page::Stopped(Vec::new()));
+        let first = canvas.page_nonce_for_test().unwrap().to_owned();
+        assert_eq!(first.len(), 32);
+        canvas.show_page_for_test(Page::Failed("x".to_owned(), Vec::new()));
+        let nonce = canvas.page_nonce_for_test().unwrap().to_owned();
+        assert_ne!(first, nonce);
+        let html = page_html(&Page::Stopped(Vec::new()), &FALLBACK, &nonce);
+        assert!(
+            html.contains(&format!("type:'restart',nonce:'{nonce}'")),
+            "{html}"
+        );
+        // Restart starts the server only with the shown page's nonce. Without a proxy the start
+        // shows the Failed page at once, with a new nonce: that change is the sign of a start.
+        let restart = |nonce: &str| {
+            CanvasEvent::Message(
+                format!(r#"{{"type":"restart","nonce":"{nonce}"}}"#),
+                from(true, ""),
+            )
+        };
+        assert_eq!(canvas.event(restart(&first)), None);
+        assert_eq!(canvas.page_nonce_for_test(), Some(nonce.as_str()));
+        assert_eq!(
+            canvas.event(CanvasEvent::Message(
+                format!(r#"{{"type":"restart","nonce":"{nonce}"}}"#),
+                from(false, "")
+            )),
+            None
+        );
+        assert_eq!(canvas.page_nonce_for_test(), Some(nonce.as_str()));
+        assert_eq!(canvas.event(restart(&nonce)), None);
+        assert_ne!(canvas.page_nonce_for_test(), Some(nonce.as_str()));
     }
 
     // The interface language is the process's (other tests read it): compare with the catalog.
@@ -1151,7 +1443,7 @@ mod tests {
     #[test]
     fn own_pages_escape_and_offer_the_retry() {
         let look = FALLBACK;
-        let starting = page_html(&Page::Starting, &look);
+        let starting = page_html(&Page::Starting, &look, "ab12");
         assert!(starting.contains(&escape(winc_i18n::t!("canvas-starting"))));
         assert!(!starting.contains("<button"));
         let failed = page_html(
@@ -1160,12 +1452,16 @@ mod tests {
                 vec!["line <1>".to_owned()],
             ),
             &look,
+            "ab12",
         );
         assert!(failed.contains("Node &lt;26&gt; was not found"));
         assert!(failed.contains("line &lt;1&gt;"));
         assert!(failed.contains(&escape(winc_i18n::t!("canvas-try-again"))));
         assert!(failed.contains("messageHandlers.meruCanvas.postMessage"));
-        let stopped = page_html(&Page::Stopped(vec![]), &look);
+        assert!(failed.contains("type:'retry',nonce:'ab12'"));
+        // Only hex digits of a nonce reach the page.
+        assert!(page_html(&Page::Stopped(vec![]), &look, "ab'</x>").contains("nonce:'ab'"));
+        let stopped = page_html(&Page::Stopped(vec![]), &look, "ab12");
         assert!(stopped.contains(&escape(winc_i18n::t!("canvas-stopped-title"))));
         assert!(stopped.contains(&escape(winc_i18n::t!("canvas-restart"))));
     }

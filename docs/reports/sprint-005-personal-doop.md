@@ -14,7 +14,7 @@ This report covers Parts A to E (B1 to B19) in Meru. Part F (B20 to B30) is in t
 
 ## What changed
 
-- New crate `crates/meru-canvas`: finds the Doop folder and a Node of 26.15.1 or newer, starts `node server/index.ts` in its own process group on a free port of `127.0.0.1` with a new secret, waits for `GET /api/locale-config`, keeps the last 200 log lines, reports an exit that Meru did not ask for, and stops the process group on drop. `DoopClient` makes and finds canvases (`/meru/canvases`) and builds the sign-in address. `examples/serve.rs` starts the server with the same code, for headless checks.
+- New crate `crates/meru-canvas`: finds the Doop folder and a Node of 26.15.1 or newer, starts `node server/index.ts` in its own process group on a free port of `127.0.0.1` with a new secret in a private file (`MERU_DOOP_SECRET_FILE`), waits for `GET /api/locale-config`, keeps the last 200 log lines, reports an exit that Meru did not ask for, and stops the process group on drop. `DoopClient` makes and finds canvases (`/meru/canvases`) and builds the sign-in address. `examples/serve.rs` starts the server with the same code, for headless checks.
 - `winc-config`: the setting `canvas.doopPath`, and in `state.json` the fields `canvasWindow`, `canvasOpen`, and `canvasByProject`.
 - `winc-app`:
   - `src/app/canvas.rs`: the canvas window (a `winit` window with one `WKWebView` that fills it, handler `meruCanvas`), Meru's own pages (starting, failed with Try Again, stopped with Restart), the page messages, the key routes, the theme, and the window frame.
@@ -29,7 +29,7 @@ This report covers Parts A to E (B1 to B19) in Meru. Part F (B20 to B30) is in t
 | --- | --- | --- |
 | B1, B2 | `app/canvas.rs` `open` and `start_server`: the server starts on the first open only | live check |
 | B3 | `meru-canvas/src/lib.rs` `free_port`, Doop binds `127.0.0.1` | `starts_answers_on_loopback_only_and_keeps_project_canvases` |
-| B4 | `DoopServer::stop` and `Drop`; `winc/canvas.rs` `sync_canvas` and `record_canvas_exit`; `MERU_PARENT_PID` | `drop_stops_the_whole_process_group`, `server_stops_when_its_parent_is_gone` |
+| B4 | `DoopServer::stop` and `Drop` (signals to the process group, so the server's Chrome stops too); `winc/canvas.rs` `sync_canvas` and `record_canvas_exit`; `MERU_PARENT_PID` | `drop_stops_the_whole_process_group` (with a real frame screenshot, so Chrome runs in the group), `server_stops_when_its_parent_is_gone` |
 | B5 | `page_html` with `Page::Starting` and `Page::Failed`; `StartError` with the log | `wrong_doop_folders_give_clear_errors`, `a_server_that_exits_while_starting_gives_its_log`, WebKit check of the pages |
 | B6 | `CanvasEvent::Exited` shows `Page::Stopped` with Restart | `a_killed_server_is_reported_with_its_log` |
 | B7 | `CanvasOpen` in `keymap/presets.rs`, View menu, palette | keymap test, `canvas_open_asks_for_the_canvas_of_the_window_project` |
@@ -43,14 +43,38 @@ This report covers Parts A to E (B1 to B19) in Meru. Part F (B20 to B30) is in t
 | B17 | `window_title`, transparent title bar in Meru's frame color | `titles_name_the_project`, live check |
 | B18 | data folder `doop` next to `state.json` | real server test (data in the given folder) |
 | B19 | nothing is written to the project folder | code review |
+| B20 (Meru's part) | `meru-canvas/src/lib.rs` `write_secret_file` and `DoopServer::spawn`: the secret goes over in a `0600` file that the server deletes at boot | `the_secret_goes_over_in_a_file_and_nowhere_else`, `secret_files_are_private_and_new` |
+| B25 (Meru's part) | The canvas window loads only addresses on `127.0.0.1` and Meru's own pages, which have no base address and load nothing. `accepts` takes page messages only from the main frame. | `only_the_expected_frame_may_post`, `refused_messages_do_nothing`, the WebKit check of the frames |
 
 ## Changes to the spec
 
 See "Changes during implementation" in the spec: the Mode toggle moves to ⌥⇧⌘D, B16 and B17 are checked in headless WebKit and in the live check, and Edit menu items picked with the pointer go to the web view.
 
+## Fix round 1
+
+An independent verifier found four defects. These are the fixes.
+
+1. Any frame could send keys to Meru. The frames of a canvas are HTML that anybody can write, and each frame could post `{type:'key'}` to `meruCanvas`. Meru then ran the key, for example ⌘Q. Now `DesignWebView::with_handler` gives the callback the frame that sent the message (`ScriptFrame`: `frameInfo.isMainFrame` and `frameInfo.securityOrigin`). The function `accepts` in `app/canvas.rs` decides. Only the main frame counts. The canvas page must have the origin of the running server and can send only `ready`, `title`, and `key`. Meru's own pages have an empty origin and can send only `retry` and `restart`, with the nonce of the page that Meru shows now. The `meruSurface` handler of the Design view works as before. WebKit has no way to give a handler to the main frame only. A handler in a separate content world would hide it from Doop's own page script too, so Meru checks each message instead.
+2. The secret was in the environment of the server. Another process of the same user could read it with `ps eww`. Now Meru writes the secret into a new file with mode `0600` and gives only its path (`MERU_DOOP_SECRET_FILE`). The server reads the file and deletes it (Doop commit `0e54608`). If the file is still there when the server answers, Meru deletes it and writes a line in the log. Meru also deletes it when the start fails. Meru removes `MERU_DOOP_SECRET` from the environment of the server, in case Meru itself has one.
+3. The process group test did not test Chrome. The server starts Chrome only for a screenshot, so the old test stopped a group without Chrome. Now the test makes a canvas and a frame, takes the frame screenshot (`GET /api/frames/<id>/screenshot.png` with the secret as the bearer), and makes sure that Chrome runs in the group of the server. After the stop, the test makes sure that no process of the group and no Chrome process remains.
+4. With `editor.quitOnLastWindowClose` on, closing the last code window quit Meru also when the canvas window was open. Now the shared state of the windows knows whether the canvas window is open (`Shared::canvas_open`). Closing the last code window then only hides it. When the canvas window closes and no code window is on screen, Meru quits if the setting is on.
+
+### Red-green checks
+
+| Test | Without the fix | With the fix |
+| --- | --- | --- |
+| `drop_stops_the_whole_process_group` | The signals to the group removed: fails, "processes of the server's group are still there" (Chrome and 5 helpers) | passes, stop in about 0.1 s |
+| `the_secret_goes_over_in_a_file_and_nowhere_else` | `MERU_DOOP_SECRET` in the environment again: fails, "the secret is in `ps eww`" | passes |
+| `refused_messages_do_nothing` | The check in `Canvas::event` turned off: fails at the first key from a frame that Meru must refuse | passes |
+| `only_the_expected_frame_may_post` | (tests `accepts` itself) | passes |
+| `the_last_window_of_either_kind_quits` | `Shared::canvas_open` not used in `close_window_confirmed`: fails, "Meru quit with the canvas window open". The quit in `canvas_closed` removed: fails, "Meru did not quit with its last window" | passes |
+
+Fresh results after the fixes: `meru-canvas` 7 unit tests and 8 server tests pass, `winc-config` 73 pass, `winc-app --lib` 665 pass (14 ignored). `cargo clippy --all-targets -- -D warnings` passes for `meru-canvas` and `winc-app`. The count of `Diff in` lines of `rustfmt --check` is 0 for each changed file.
+
+A headless WebKit probe (a `WKWebView` without a window, `workspace/doop-verify/frameprobe`) showed the values that `accepts` gets. The main page on `127.0.0.1` gives `isMainFrame` true and its origin. A same-origin frame and a `srcdoc` frame give `isMainFrame` false with the origin of the server. A sandboxed frame gives false with an empty origin. A page loaded with `loadHTMLString` and no base address gives true with an empty origin. So the main frame check is necessary: a `srcdoc` frame has the origin of the server.
+
 ## Open points
 
 - Only the live check can show the real window: the Window menu entry, ⌘\` in both directions, focus, the title bar color, the frame after a restart, and that no key is lost or doubled.
 - In Design mode, the code window's `WKWebView` takes the keys, so ⇧⌘D does not open the canvas there. The View menu and the Command Palette do.
-- With `editor.quitOnLastWindowClose` on, closing the last code window quits Meru also when the canvas window is open.
 - Doop shows "ask the agent for a design" in the empty layers list. That text belongs to Part F.

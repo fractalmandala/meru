@@ -107,6 +107,13 @@ Paths in `apps/doop` unless the path says otherwise. The copy is commit `b974eb1
 - B16 and B17 have no Rust test with a real `WKWebView`, because a `WKWebView` needs a window on the screen. A Rust test checks that Meru sends the mode when the page is ready and again on each change. A headless check runs the page in WebKit (Playwright) against a canvas server that Meru's own code starts (`crates/meru-canvas/examples/serve.rs`), and runs Meru's exact `setMode` script. The live check (L1 step 6) checks the real window.
 - The Edit menu items (Undo, Redo, Cut, Copy, Paste, Select All), when the user picks them with the pointer while the canvas window is in front, go to the `WKWebView` as the standard `AppKit` actions. The keys ⌘Z, ⌘C, ⌘V, ⌘X, and ⌘A go to the canvas page first (B10).
 
+Fix round 1 (after the first verification) added these changes:
+
+- Messages from the canvas page (B10): Meru takes a message to the `meruCanvas` handler only from the main frame of the page. WebKit gives the handler to every frame, also to the frames of a canvas, and it has no way to give it to the main frame only. So Meru checks each message against the frame that sent it. The canvas page must have the origin `http://127.0.0.1:<port>` of the running server, and it can send only `ready`, `title`, and `key`. Meru's own pages have no address, so their origin is empty. They can send only `retry` and `restart`, with a nonce (a random value that Meru puts in each page that it shows). Meru ignores all other messages.
+- The secret (B20): Meru gives the secret to the canvas server in a file, not in the environment. Just before the start, Meru makes a new file with mode `0600` in the folder `meru-start` (mode `0700`) of the data folder. Meru gives the path of the file in `MERU_DOOP_SECRET_FILE`. The server reads the file and deletes it at boot. The secret is not in the environment or the arguments of the server, not in the log, and not in `state.json`.
+- The process group (B4): the test takes a real frame screenshot before it stops the server. Then the server's Chrome runs in the process group of the server, and the test makes sure that no process of the group remains after the stop.
+- The last window: the canvas window counts as a window for `editor.quitOnLastWindowClose`. If the canvas window is open, closing the last code window does not quit Meru. Meru quits when the last window of either kind closes.
+
 ### Risks and mitigations
 
 - Removing code from a 2,600-file project can break parts that stay. The order in step 4, the type checks, `knip`, and the full test suite catch most of it. The live check walks every kept feature of B27.

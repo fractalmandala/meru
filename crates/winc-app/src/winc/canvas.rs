@@ -106,7 +106,26 @@ impl Winc {
     /// A window event of the canvas window.
     pub(super) fn canvas_window_event(&mut self, event: &WindowEvent) {
         if self.canvas.window_event(event) {
-            self.remember_canvas_window(false);
+            self.canvas_closed();
+        }
+    }
+
+    /// The canvas window has closed: remember that (B9). When it was the last window on screen
+    /// and `editor.quitOnLastWindowClose` is on, Meru quits, as it does when the last code window
+    /// closes.
+    fn canvas_closed(&mut self) {
+        self.remember_canvas_window(false);
+        self.refresh_shared();
+        let shown = (self.windows.iter())
+            .any(|slot| !slot.app.is_settings_window() && !slot.app.window.hidden);
+        if shown || self.quitting.is_some() {
+            return;
+        }
+        let key = self.active_editor_key();
+        if let Some(app) = key.and_then(|key| self.by_key(key))
+            && app.last_window_quits()
+        {
+            app.request_quit();
         }
     }
 
@@ -172,7 +191,7 @@ impl Winc {
             }
             Route::Close => {
                 self.canvas.close();
-                self.remember_canvas_window(false);
+                self.canvas_closed();
             }
             Route::NextWindow => {
                 if let Some(key) = self.canvas_code_window() {
@@ -260,5 +279,15 @@ impl Winc {
     /// Test only: the canvas shows the canvas of `project`.
     pub(crate) fn set_canvas_project_for_test(&mut self, project: Option<PathBuf>) {
         self.canvas.set_project_for_test(project);
+    }
+
+    /// Test only: the canvas window counts as open (tests have no window to show it in).
+    pub(crate) fn set_canvas_open_for_test(&mut self, open: bool) {
+        self.canvas.set_open_for_test(open);
+    }
+
+    /// Test only: the canvas window closes as with ⌘W in it.
+    pub(crate) fn close_canvas_for_test(&mut self) {
+        self.canvas_route(Route::Close);
     }
 }
