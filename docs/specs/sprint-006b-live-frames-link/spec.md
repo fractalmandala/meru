@@ -48,6 +48,12 @@ This sprint uses the terms of sprint 006a: live frame, static frame, design sess
 14. The canvas window still takes messages only from its main frame (fix round 1 of sprint 005). A live frame cannot send a message to Meru by itself. Its messages go through the canvas page, and Meru accepts only the kinds in Part A.
 15. Everything of sprint 006a keeps working: live frames show the app and update by themselves, the picker, the states, the "Live" badge, the saved target and size, and static frames unchanged.
 
+#### Part C: from the owner's live check of 006a (approved 2026-12-25)
+
+16. A component frame has a visible text field for the default text of the component (the content that the harness gives it when no children are passed). The field is in the frame's inspector. Typing in it re-renders every frame of that component. Empty means the component name, as today.
+17. When a component frame is selected, or created, its `.svelte` file opens in the code window (in a tab, without taking the focus from the canvas). When a page frame is selected, its route file (`+page.svelte`) opens the same way.
+18. A live frame has an always visible switch for its size, with the choices Natural, 1280, 768, 390 and Custom (the current size is kept). Changing the switch resizes the frame at once. Natural is the size of the component with the harness margin. Custom is the size the user drags to. The switch is in the frame's inspector and in the frame's title bar.
+
 ## Technicals
 
 ### Context
