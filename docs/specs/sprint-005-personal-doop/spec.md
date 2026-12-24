@@ -3,7 +3,7 @@ title: Meru Canvas, a personal Doop built into Meru
 type: spec
 sprint: "005"
 backlog: X-01
-status: approved
+status: done
 created: 2026-12-24
 updated: 2026-12-24
 ---

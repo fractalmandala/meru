@@ -3,7 +3,7 @@ title: Meru Canvas, implementation report (Meru side)
 type: report
 sprint: "005"
 backlog: X-01
-status: in-progress
+status: done
 created: 2026-12-24
 updated: 2026-12-24
 ---
@@ -78,3 +78,47 @@ A headless WebKit probe (a `WKWebView` without a window, `workspace/doop-verify/
 - Only the live check can show the real window: the Window menu entry, ⌘\` in both directions, focus, the title bar color, the frame after a restart, and that no key is lost or doubled.
 - In Design mode, the code window's `WKWebView` takes the keys, so ⇧⌘D does not open the canvas there. The View menu and the Command Palette do.
 - Doop shows "ask the agent for a design" in the empty layers list. That text belongs to Part F.
+
+## Verification record (round 2)
+
+Date: 2026-12-24. The orchestrator ran the round 2 checks fresh. The verify agent of the first try stopped before it finished. The checks include the key change of commit `0b42f34` (⌘Y and the Canvas segment of the top bar pill).
+
+| Check | Result |
+| --- | --- |
+| `nice -n 10 cargo test -j 2 -p meru-canvas` | 15 passed. 8 of them start the real Doop server. |
+| `nice -n 10 cargo test -j 2 -p winc-config` | 73 passed. |
+| `nice -n 10 cargo test -j 2 -p winc-app --lib` | 665 passed, 14 ignored. |
+| `nice -n 10 cargo clippy -j 2 -p winc-app -p meru-canvas -p winc-config --all-targets -- -D warnings` | Passed. |
+| Doop `bun run typecheck` | No type errors in 1,518 files. |
+| Doop `bun run lint` | Passed. |
+| Doop `bun run build` | Passed. |
+| Doop `npx vitest run tests/meru.server.test.ts tests/meruOffline.server.test.ts` | 2 files, 22 tests passed. |
+
+The full Doop suite (about 5,950 tests) did not run in this round. In round 1, each full run failed 3 to 12 browser tests by timeout under load. Each one passed alone, and the upstream code shows the same failures.
+
+Result: pass.
+
+## Live check
+
+The user ran the live check with the build in `/tmp/meru-live` and reported that it passed (2026-12-24).
+
+## Change after the live check
+
+The user asked for a key of the Command key and one other key, and for a control that does not need the keyboard. Commit `0b42f34`:
+
+- "Canvas: Open" uses ⌘Y.
+- The top bar pill is `Code | Design | Canvas`. A click on "Canvas" opens the canvas window.
+- The Mode menu has a "Canvas" item with ⌘Y.
+- "Toggle Code / Design" uses ⇧⌘D again.
+
+In Design mode, the web view of the code window takes the keys, so ⌘Y can fail there. The Canvas segment works in both modes.
+
+## User guide
+
+1. Open a project folder in Meru.
+2. Click "Canvas" in the `Code | Design | Canvas` pill at the right of the tab bar. You can also press ⌘Y, or select Mode > Canvas.
+3. The canvas window shows "Starting the canvas…", then the canvas of the project. Each project has its own canvas.
+4. Draw frames, add text and pages, and export a PNG from the menu of a frame.
+5. Press ⌘` to go between the code window and the canvas window. Press ⌘W to close the canvas window. The canvas keeps your work.
+6. The canvas follows the light or dark mode of Meru.
+7. When you quit Meru, the canvas server stops. If the canvas window was open, it opens again at the next start.
