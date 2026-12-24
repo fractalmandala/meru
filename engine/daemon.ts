@@ -281,29 +281,29 @@ async function handleMethod(method: string, params: Record<string, unknown>): Pr
     case 'dev.start': {
       if (!projectRoot) throw new RpcError('no-project', 'No project is open.')
       await overlayReady
-      await stopActiveDev()
       const mode = params.mode === 'component' ? 'component' : 'page'
-      const overlayUrl = `http://127.0.0.1:${overlayPort}/overlay`
-      const marks: Record<string, unknown> = {
-        overlay: { url: overlayUrl, token: overlayToken },
-        bridgeOptions: { always: true }
-      }
-      let componentRel: string | null = null
-      if (mode === 'component') {
-        if (typeof params.componentFile === 'string' && params.componentFile.trim()) {
-          componentRel = normalizeRel(params.componentFile)
-        }
+      // one server serves the app routes and the component harness: a switch of mode or target, or a second
+      // caller (a live frame of the canvas), reuses the running server. `project.open` and `dev.stop` stop it.
+      let dev = activeDev
+      if (!dev || dev.process.exitCode !== null || dev.process.signalCode !== null) {
+        await stopActiveDev()
+        const overlayUrl = `http://127.0.0.1:${overlayPort}/overlay`
         const srcDir = path.join(projectRoot, 'src')
-        const folder = existsSync(srcDir) ? srcDir : projectRoot
-        marks.harness = { folder }
+        const marks: Record<string, unknown> = {
+          overlay: { url: overlayUrl, token: overlayToken },
+          bridgeOptions: { always: true },
+          harness: { folder: existsSync(srcDir) ? srcDir : projectRoot }
+        }
+        dev = await startDevServer(projectRoot, {
+          marks,
+          onLog: (line) => sendJson({ method: 'dev.log', params: { line } })
+        })
+        activeDev = dev
       }
-      const dev = await startDevServer(projectRoot, {
-        marks,
-        onLog: (line) => sendJson({ method: 'dev.log', params: { line } })
-      })
-      activeDev = dev
       let url: string
       if (mode === 'component') {
+        const componentRel =
+          typeof params.componentFile === 'string' && params.componentFile.trim() ? normalizeRel(params.componentFile) : null
         url = `${dev.url}${HARNESS_URL}` + (componentRel ? `?file=${encodeURIComponent(componentRel)}` : '')
       } else {
         const rawRoute = typeof params.route === 'string' ? params.route.trim() : ''

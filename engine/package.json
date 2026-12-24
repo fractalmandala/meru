@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test:e2e": "node e2e/rta-ui.e2e.mjs && node e2e/nested-svelte.e2e.mjs"
+    "test:e2e": "node e2e/rta-ui.e2e.mjs && node e2e/nested-svelte.e2e.mjs && node e2e/live-frames.e2e.mjs"
   },
   "dependencies": {
     "magic-string": "^1.4.3"

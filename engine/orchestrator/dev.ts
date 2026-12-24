@@ -74,9 +74,8 @@ export default vite.defineConfig(async (env) => {
   const loaded = found ? await vite.loadConfigFromFile(env, found, ROOT) : null
   const user = loaded?.config ?? {}
   const marks = ${JSON.stringify(marks)}
-  // the harness reports errors to the host itself; Vite's overlay would cover every card for one failing module
-  const hmr = user.server?.hmr
-  let server = marks.harness ? { ...user.server, hmr: hmr === false ? false : { ...(typeof hmr === 'object' ? hmr : {}), overlay: false } } : user.server
+  // the project's own server.hmr.overlay stays for the app pages; the harness page hides the overlay itself (harnessHtml)
+  let server = user.server
   // dependency copy and confirmed harness styles/wrapper may live outside the project's workspace root (e.g. linked sibling packages)
   const extraAllow = [
     ...(DEPS ? [DEPS] : []),

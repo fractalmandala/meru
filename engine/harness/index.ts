@@ -162,6 +162,7 @@ export function findHtmlDataAttrs(root: string): string {
   return ''
 }
 
+// the harness shows its own error card per component: Vite's error overlay is hidden on this page only (app pages keep it)
 export function harnessHtml(root: string): string {
   const attrs = findHtmlDataAttrs(root)
   return `<!doctype html>
@@ -170,6 +171,7 @@ export function harnessHtml(root: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Taksha harness</title>
+<style>vite-error-overlay { display: none !important; }</style>
 ${findStyleLinks(root).join('\n')}
 <script type="module" src="/${HARNESS_ENTRY}"></script>
 </head>
