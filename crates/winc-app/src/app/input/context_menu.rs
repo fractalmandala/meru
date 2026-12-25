@@ -217,6 +217,8 @@ pub enum MenuCommand {
     NotesAddFolder,
     /// Notes group: create a new timestamped note.
     NotesNewNote,
+    /// Panel header: open a new terminal tab in this panel.
+    OpenTerminalInPanel,
     /// 将文件树中选中的文件复制为 Markdown 提示词。
     CopyAsPrompt,
     /// 编辑区：复制 `路径:行`。

@@ -585,3 +585,61 @@ fn notes_groups_collapse_and_filter() {
     }).collect();
     assert_eq!(names, ["Fdesign", "FDesign", "keep.md"], "{names:?}");
 }
+
+/// Typing (or pasting) a color into the picker value field applies it live.
+#[test]
+fn picker_value_field_applies_typed_color() {
+    use cpui_render::Color;
+
+    let dir = sample_folder("picker-value");
+    let mut app = app_with(&dir, false);
+    app.show_tool_tab(ToolKind::LiveThemer);
+    app.tools.livethemer.live = true;
+    app.live_themer_sync();
+    let row = app.tools.livethemer.rows[0];
+    app.open_theme_color_picker(row.id, Color::hex(0x112233), cpui_render::Rect::new(0.0, 0.0, 10.0, 10.0));
+    {
+        let picker = app.overlays.color_picker.as_mut().unwrap();
+        picker.value_field.set_text("#FF0000");
+    }
+    app.apply_picker_value_text();
+    let tokens = app.tools.livethemer.working.expect("working tokens");
+    assert_eq!(row.id.get(&tokens), Color::hex(0xFF0000));
+    let picker = app.overlays.color_picker.as_ref().unwrap();
+    assert_eq!(picker.rgba(), [255, 0, 0, 255]);
+}
+
+/// Right-clicking empty panel-header space offers Open Terminal for that panel,
+/// and running it adds a terminal tab there.
+#[test]
+fn panel_header_menu_opens_a_terminal_in_that_panel() {
+    let dir = sample_folder("panel-header-terminal");
+    let mut app = app_with(&dir, false);
+    app.config.terminal_enabled = Some(true);
+    app.show_tool_tab(ToolKind::Problems);
+    paint(&mut app);
+    let bottom = app.side_dock(false);
+    let card = app.terminal_dock_card(bottom);
+    assert!(card.w > 0.0);
+    let before = app.terminal.want.len();
+    right_click(&mut app, (card.right() - 24.0, card.y + 10.0));
+    let menu = app.overlays.context_menu.as_ref().expect("header menu opens");
+    assert!(matches!(&menu.target, crate::app::input::context_menu::MenuTarget::PanelHeader(d) if *d == bottom));
+    let commands: Vec<crate::app::input::context_menu::MenuCommand> =
+        menu_commands(&app).into_iter().map(|(c, _)| c).collect();
+    assert!(commands.contains(&crate::app::input::context_menu::MenuCommand::OpenTerminalInPanel), "{commands:?}");
+    app.run_menu_command(crate::app::input::context_menu::MenuCommand::OpenTerminalInPanel);
+    assert_eq!(app.terminal.want.len(), before + 1, "a terminal tab was requested");
+    assert_eq!(app.terminal.group_dock(app.terminal.group_at), bottom);
+}
+
+/// The project-name menu offers Open in Terminal.
+#[test]
+fn project_menu_offers_open_in_terminal() {
+    let dir = sample_folder("project-menu-terminal");
+    let mut app = app_with(&dir, false);
+    app.open_context_menu(crate::app::input::context_menu::MenuTarget::Project, (10.0, 10.0));
+    let commands: Vec<crate::app::input::context_menu::MenuCommand> =
+        menu_commands(&app).into_iter().map(|(c, _)| c).collect();
+    assert!(commands.contains(&crate::app::input::context_menu::MenuCommand::OpenInTerminal), "{commands:?}");
+}

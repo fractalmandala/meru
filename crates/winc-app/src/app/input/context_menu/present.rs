@@ -190,6 +190,8 @@ impl App {
             MenuTarget::OutlineHeader
         } else if let Some(id) = self.terminal_tab_context_target(x, y) {
             MenuTarget::TerminalTab(id)
+        } else if let Some(dock) = self.panel_header_context_target(x, y) {
+            MenuTarget::PanelHeader(dock)
         } else if let Some((id, block)) = self.terminal_context_target(x, y) {
             if self.terminal_right_click_edits() {
                 return self.terminal_right_click();
@@ -650,6 +652,9 @@ impl App {
                     menu.push(MenuEntry::Item(MenuCommand::CloseAuxTab, true));
                 }
                 menu
+            }
+            MenuTarget::PanelHeader(_) => {
+                vec![MenuEntry::Item(MenuCommand::OpenTerminalInPanel, true)]
             }
             MenuTarget::OutlineHeader => [
                 winc_config::OutlinePosition::Bottom,

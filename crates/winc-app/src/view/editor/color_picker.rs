@@ -5,9 +5,10 @@ use cpui_render::{Color, ColorStop, Font, Frame, GradientShape, Rect, StrokeStyl
 
 use crate::app::App;
 use crate::app::editor::color_picker::hsv_to_rgb;
+use crate::view::draw_bar_field;
 
 /// 绘制颜色选择器浮窗（未打开时不绘制）。
-pub(in crate::view) fn draw_color_picker(app: &App, frame: &mut Frame<'_>) {
+pub(in crate::view) fn draw_color_picker(app: &mut App, frame: &mut Frame<'_>) {
     let Some(picker) = app.overlays.color_picker.as_ref() else {
         return;
     };
@@ -131,21 +132,37 @@ pub(in crate::view) fn draw_color_picker(app: &App, frame: &mut Frame<'_>) {
     draw_slider_thumb(frame, parts.alpha_bar, picker.alpha, new_color, clip);
 
     // 3. 底部信息栏：轻底色胶囊承托等宽色值与格式切换按钮（无多余边框）。
-    let readout = Rect::new(
-        parts.sv_box.x,
-        parts.format_button.y,
-        (parts.format_button.x - 6.0 - parts.sv_box.x).max(0.0),
-        parts.format_button.h,
-    );
+    // Clicking the readout turns it into a text field: typing or pasting a
+    // parseable color applies it live (see `apply_picker_value_text`).
+    let readout = parts.readout;
     frame.rect_clipped(readout, 6.0, p.sidebar_bg, clip);
-    draw_centered_label(
-        frame,
-        readout,
-        Font::mono(app.fonts.ui_small),
-        app.fonts.ui_small,
-        &picker.formatted(),
-        p.text,
-    );
+    let editing = picker.value_editing;
+    let formatted = picker.formatted();
+    let tag = picker.format_tag().to_owned();
+    if editing {
+        let mut field = match &mut app.overlays.color_picker {
+            Some(picker) => std::mem::take(&mut picker.value_field),
+            None => return,
+        };
+        let caret = frame.within(clip, |frame| {
+            draw_bar_field(app, frame, readout.inset(6.0, 2.0), &mut field, "", true)
+        });
+        if let Some(picker) = &mut app.overlays.color_picker {
+            picker.value_field = field;
+        }
+        if let Some(c) = caret {
+            app.ime.cursor = Some(c);
+        }
+    } else {
+        draw_centered_label(
+            frame,
+            readout,
+            Font::mono(app.fonts.ui_small),
+            app.fonts.ui_small,
+            &formatted,
+            p.text,
+        );
+    }
 
     frame.rect_clipped(parts.format_button, 6.0, p.sidebar_bg, clip);
     draw_centered_label(
@@ -153,7 +170,7 @@ pub(in crate::view) fn draw_color_picker(app: &App, frame: &mut Frame<'_>) {
         parts.format_button,
         Font::ui(app.fonts.ui_small),
         app.fonts.ui_small,
-        picker.format_tag(),
+        &tag,
         p.text_muted,
     );
 }

@@ -992,6 +992,7 @@ pub fn project_menu(
     }
     menu.push(Item(MenuCommand::NewWindow, true));
     menu.push(Item(MenuCommand::OpenFolder, true));
+    menu.push(Item(MenuCommand::OpenInTerminal, opened));
     if distros > 0 {
         let items = (0..distros).map(|i| Item(MenuCommand::OpenWslFolder(i), true));
         menu.push(Submenu(

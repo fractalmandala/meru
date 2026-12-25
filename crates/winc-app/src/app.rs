@@ -579,6 +579,8 @@ pub enum Focus {
     TreeFilter,
     /// Notes mode name filter field.
     NotesFilter,
+    /// Color picker value field (inside the picker popup).
+    ColorPickerValue,
     /// 查找条的查找输入。
     Search,
     /// 查找条第二行的替换输入。

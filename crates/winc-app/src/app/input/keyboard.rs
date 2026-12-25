@@ -86,7 +86,26 @@ impl App {
             return;
         }
         if self.overlays.color_picker.is_some() {
+            let editing = self
+                .overlays
+                .color_picker
+                .as_ref()
+                .is_some_and(|picker| picker.value_editing);
             match &event.logical_key {
+                // First Escape leaves the value field; the picker stays open.
+                Key::Named(NamedKey::Escape) if editing => {
+                    if let Some(picker) = &mut self.overlays.color_picker {
+                        picker.value_editing = false;
+                    }
+                    if self.focus == Focus::ColorPickerValue
+                        && let Some(picker) = &self.overlays.color_picker
+                    {
+                        let back = picker.return_focus;
+                        self.set_focus(back);
+                    }
+                    self.request_redraw();
+                    return;
+                }
                 Key::Named(NamedKey::Escape) => {
                     self.close_color_picker(true);
                     return;
@@ -245,6 +264,7 @@ impl App {
             Focus::Tree => self.on_key_tree(&event.logical_key),
             Focus::TreeFilter => self.on_key_tree_filter(event, &base, cmd),
             Focus::NotesFilter => self.on_key_notes_filter(event, &base, cmd),
+            Focus::ColorPickerValue => self.on_key_field(event, &base, cmd),
             Focus::GlobalQuery
             | Focus::GlobalReplace
             | Focus::GlobalInclude

@@ -224,7 +224,7 @@ impl App {
             return;
         }
         self.live_themer_reload();
-        self.flash("Live Themer: theme saved");
+        self.notify(NoticeKind::Done, "Theme saved");
     }
 
     /// Write the working colors to `<themes dir>/<slug>.json` as a new theme, reload the themes,
@@ -268,7 +268,7 @@ impl App {
         }
         self.live_themer_sync();
         self.tools.livethemer.name_field.set_text("");
-        self.flash(format!("Live Themer: saved {name}"));
+        self.notify(NoticeKind::Done, format!("Saved as {name}"));
     }
 
     /// Reload the themes from the themes dir and rebase live editing onto the reloaded active

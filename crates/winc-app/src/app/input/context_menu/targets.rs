@@ -250,6 +250,24 @@ impl App {
                 == Some(crate::app::OutlineTarget::Header)
     }
 
+    /// Right-click on empty panel-header space: which dock it belongs to.
+    pub(super) fn panel_header_context_target(
+        &self,
+        x: f32,
+        y: f32,
+    ) -> Option<crate::app::terminal::Dock> {
+        for dock in crate::app::terminal::Dock::ALL {
+            let card = self.terminal_dock_card(dock);
+            if card.w > 0.0
+                && card.contains(x, y)
+                && y < card.y + crate::app::terminal::header_height(card)
+            {
+                return Some(dock);
+            }
+        }
+        None
+    }
+
     /// 问题面板上的一行：诊断行给 `ProblemItem`，文件标题行给 `ProblemFile`（文件菜单）。
     pub(super) fn problems_context_target(&mut self, x: f32, y: f32) -> Option<MenuTarget> {
         if let Some(ToolHit::ProblemsRow(idx)) = self.tool_hit_at(x, y) {

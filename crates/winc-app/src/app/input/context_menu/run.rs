@@ -218,6 +218,15 @@ impl App {
                 MenuCommand::MoveOutline(position) => self.set_outline_position(position),
                 _ => {}
             },
+            MenuTarget::PanelHeader(dock) => {
+                if command == MenuCommand::OpenTerminalInPanel {
+                    let group = self.ensure_terminal_dock_group(dock);
+                    self.focus_terminal_group(group);
+                    self.hide_aux_tab(dock);
+                    self.set_dock_open(dock, true);
+                    self.new_terminal_tab();
+                }
+            }
             MenuTarget::OutlineHeader => {
                 if let MenuCommand::MoveOutline(position) = command {
                     self.set_outline_position(position);
@@ -299,6 +308,10 @@ impl App {
                     }
                 }
                 MenuCommand::NewWindow => self.new_window(None),
+                MenuCommand::OpenInTerminal => {
+                    let root = self.editor.root().map(Path::to_path_buf);
+                    self.open_in_terminal(root.as_deref());
+                }
                 MenuCommand::MoreRecent => self.open_recent_folders(),
                 MenuCommand::OpenFolder => self.choose_folder_to_open(),
                 MenuCommand::AddFolder => self.ask_add_folder(),

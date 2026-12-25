@@ -7,7 +7,8 @@ use std::ops::Range;
 use cpui_render::{Font, Rect};
 use winc_editor::{ColorFormat, DocumentId, format_color};
 
-use crate::app::App;
+use crate::app::{App, Focus};
+use crate::field::TextField;
 
 /// 格式切换按钮上最宽的标签。
 pub(crate) const WIDEST_TAG: &str = "OKLCH";
@@ -75,6 +76,13 @@ pub(crate) struct ColorPicker {
     pub anchor: Rect,
     /// 当前正在拖动的滑块或区域。
     pub drag: Option<ColorDrag>,
+    /// The editable value text (hex/rgb/…). Clicking the readout edits it;
+    /// typing or pasting a parseable color applies it live.
+    pub value_field: TextField,
+    /// Whether the value field is being edited.
+    pub value_editing: bool,
+    /// Focus to restore when the picker closes.
+    pub return_focus: Focus,
     /// 本次取色器交互是否已开启撤销分组（使整次调色合并为一个撤销单元）。
     undo_grouped: bool,
 }
@@ -90,6 +98,8 @@ pub(crate) struct ColorPickerParts {
     pub preview_new: Rect,
     /// 顶部颜色字面量与格式切换按钮（点击在 Hex / RGB / HSL 间切换）。
     pub format_button: Rect,
+    /// 可编辑的颜色值文本区（点击进入编辑）。
+    pub readout: Rect,
     /// 饱和度 / 明度二维面板。
     pub sv_box: Rect,
     /// 色相滑块条。
@@ -179,12 +189,19 @@ impl ColorPicker {
 
         let tag_w = self.tag_w.max(44.0);
         let format_button = Rect::new(panel.right() - PAD - tag_w, cy, tag_w, FOOTER_H);
+        let readout = Rect::new(
+            sv_box.x,
+            cy,
+            (format_button.x - 6.0 - sv_box.x).max(0.0),
+            FOOTER_H,
+        );
 
         ColorPickerParts {
             panel,
             preview_old,
             preview_new,
             format_button,
+            readout,
             sv_box,
             hue_bar,
             alpha_bar,
@@ -281,8 +298,15 @@ impl App {
             tag_w,
             anchor: hit.rect,
             drag: None,
+            value_field: TextField::default(),
+            value_editing: false,
+            return_focus: self.focus,
             undo_grouped: false,
         });
+        if let Some(picker) = &mut self.overlays.color_picker {
+            let text = picker.formatted();
+            picker.value_field.set_text(&text);
+        }
         self.request_redraw();
     }
 
@@ -313,8 +337,15 @@ impl App {
             tag_w,
             anchor,
             drag: None,
+            value_field: TextField::default(),
+            value_editing: false,
+            return_focus: self.focus,
             undo_grouped: false,
         });
+        if let Some(picker) = &mut self.overlays.color_picker {
+            let text = picker.formatted();
+            picker.value_field.set_text(&text);
+        }
         self.request_redraw();
     }
 
@@ -323,6 +354,10 @@ impl App {
         let Some(picker) = self.overlays.color_picker.take() else {
             return;
         };
+        let back = picker.return_focus;
+        if picker.value_editing && self.focus == Focus::ColorPickerValue {
+            self.set_focus(back);
+        }
         if let PickerTarget::Editor { doc, .. } = picker.target
             && picker.undo_grouped
             && let Some(document) = self.editor.document_mut(doc)
@@ -354,6 +389,25 @@ impl App {
             return false;
         }
         let mut picker = self.overlays.color_picker.take().unwrap();
+        if parts.readout.contains(x, y) {
+            picker.value_editing = true;
+            let text = picker.formatted();
+            picker.value_field.set_text(&text);
+            picker.value_field.select_all();
+            self.overlays.color_picker = Some(picker);
+            self.set_focus(Focus::ColorPickerValue);
+            self.request_redraw();
+            return true;
+        }
+        if picker.value_editing {
+            picker.value_editing = false;
+            let back = picker.return_focus;
+            self.overlays.color_picker = Some(picker);
+            if self.focus == Focus::ColorPickerValue {
+                self.set_focus(back);
+            }
+            return self.press_color_picker(x, y);
+        }
         let drag = [
             (parts.sv_box, ColorDrag::Sv),
             (parts.hue_bar, ColorDrag::Hue),
@@ -421,6 +475,24 @@ impl App {
             }
             None => {}
         }
+    }
+
+    /// Parse the value field text and, when it is a color, apply it live.
+    /// Called after every edit in the field, so typing and pasting both work.
+    pub(crate) fn apply_picker_value_text(&mut self) {
+        let Some(mut picker) = self.overlays.color_picker.take() else {
+            return;
+        };
+        if let Some(col) = winc_editor::oklch::parse_color(picker.value_field.text()) {
+            let mapped = winc_editor::oklch::to_srgb_mapped(col);
+            let byte = |c: f64| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+            let rgba = [byte(mapped.rgb[0]), byte(mapped.rgb[1]), byte(mapped.rgb[2]), byte(col.a)];
+            let (h, s, v, a) = rgba_to_hsva(rgba);
+            (picker.h, picker.s, picker.v, picker.alpha) = (h, s, v, a);
+            self.write_color_picker(&mut picker);
+        }
+        self.overlays.color_picker = Some(picker);
+        self.request_redraw();
     }
 
     /// 将 `picker` 当前色值写回正在编辑的对象：文档字面量实时改写，Live Themer 的变量改到

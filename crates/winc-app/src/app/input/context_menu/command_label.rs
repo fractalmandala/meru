@@ -45,6 +45,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::NotesAddFile => t!("menu-notes-add-file"),
         MenuCommand::NotesAddFolder => t!("menu-notes-add-folder"),
         MenuCommand::NotesNewNote => t!("menu-notes-new-note"),
+        MenuCommand::OpenTerminalInPanel => t!("menu-open-terminal-in-panel"),
         MenuCommand::CopyAsPrompt => t!("menu-copy-as-prompt"),
         MenuCommand::CopyReference => t!("cmd-copy-reference"),
         MenuCommand::Rename => t!("cmd-rename-file"),
