@@ -21,7 +21,9 @@ use meru_canvas_css::color::Rgba;
 use meru_canvas_db::service::CanvasService;
 use meru_canvas_layout::{Content, Host, LaidBox, Layout, TextRun, layout};
 use meru_canvas_model::ops::{NodePatch, Operation};
-use meru_canvas_model::{Document, ElementNode, NAME_ATTRIBUTE, Node, NodeId, Transaction};
+use meru_canvas_model::{
+    Document, ElementNode, NAME_ATTRIBUTE, Namespace, Node, NodeId, Transaction,
+};
 
 /// The inspector fields the user can edit for the selected node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -219,6 +221,9 @@ pub(crate) struct CanvasUi {
     /// The Export Svelte button's screen rect, filled by the view each draw
     /// (only while a frame is selected).
     pub export_rect: Option<Rect>,
+    /// The New frame button's screen rect, filled by the view each draw (only while
+    /// nothing is selected).
+    pub new_frame_rect: Option<Rect>,
     /// The canvas area's screen rect, filled by the view each draw.
     pub canvas_rect: Rect,
     /// A move/resize preview rect while dragging, in page coordinates.
@@ -259,6 +264,7 @@ impl CanvasUi {
             field_rects: Vec::new(),
             retry_rect: None,
             export_rect: None,
+            new_frame_rect: None,
             canvas_rect: Rect::default(),
             drag_preview: None,
             service: None,
@@ -298,6 +304,9 @@ impl CanvasUi {
             self.document = Some(doc);
             self.undo_stack.clear();
             self.redo_stack.clear();
+            // A fresh design is empty: seed one page frame, so the Canvas opens with
+            // something selected instead of a blank page (owner live check, sprint 007).
+            self.seed_first_frame()?;
             self.refresh_layout();
             let first = self
                 .document
@@ -322,6 +331,48 @@ impl CanvasUi {
                 Err(message)
             }
         }
+    }
+
+    /// Gives an empty design its first page frame (1280 by 800 at the origin), so a fresh
+    /// Canvas opens with a frame selected. No-op when the document already has roots.
+    fn seed_first_frame(&mut self) -> Result<(), String> {
+        let Some(doc) = &self.document else {
+            return Ok(());
+        };
+        if !doc.ordered_roots().is_empty() {
+            return Ok(());
+        }
+        let tx = frame_insert_tx("page-1", "Page 1", 0.0, 0.0, 1280.0, 800.0);
+        self.apply_tx_inner(tx).map(|_| ())
+    }
+
+    /// Adds a new 800 by 600 frame to the right of the existing ones and selects it (the
+    /// inspector's New frame button). Returns true when a frame was added.
+    pub(crate) fn add_frame(&mut self) -> bool {
+        let Some(doc) = self.document.clone() else {
+            return false;
+        };
+        let mut n = doc.node_count() + 1;
+        while doc.nodes.contains_key(&format!("frame-{n}")) {
+            n += 1;
+        }
+        let id = format!("frame-{n}");
+        let max_right = self
+            .node_rects
+            .values()
+            .map(|r| r[0] + r[2])
+            .fold(0.0_f32, f32::max);
+        let x = if max_right > 0.0 {
+            max_right + 40.0
+        } else {
+            0.0
+        };
+        let tx = frame_insert_tx(&id, &format!("Frame {n}"), x, 0.0, 800.0, 600.0);
+        if self.apply_tx(tx, true).is_err() {
+            return false;
+        }
+        self.select(Some(id));
+        true
     }
 
     /// Opens an already-read document (tests and snapshots; no service attached,
@@ -706,6 +757,11 @@ impl CanvasUi {
             self.export_pressed = true;
             return true;
         }
+        if let Some(rect) = self.new_frame_rect
+            && rect.contains(x, y)
+        {
+            return self.add_frame();
+        }
         self.focused_field = None;
         let origin = (self.canvas_rect.x, self.canvas_rect.y);
         if !self.canvas_rect.contains(x, y) {
@@ -917,6 +973,31 @@ impl CanvasUi {
 /// Marker stored in `error` while a Retry press waits for the window to reload.
 pub(crate) const RETRY_MARKER: &str = "\u{1}retry";
 
+/// The insert transaction for one new top-level frame (the seed page and New frame).
+fn frame_insert_tx(id: &str, name: &str, x: f32, y: f32, w: f32, h: f32) -> Transaction {
+    Transaction::new(
+        "New frame",
+        vec![Operation::NodeInsert {
+            node: Node::Element(ElementNode {
+                id: id.to_owned(),
+                parent_id: None,
+                order: 1.0,
+                namespace: Namespace::Html,
+                tag: "div".into(),
+                attributes: BTreeMap::from([(NAME_ATTRIBUTE.into(), name.to_owned())]),
+                styles: BTreeMap::from([
+                    ("position".into(), "absolute".into()),
+                    ("left".into(), format!("{x:.1}px")),
+                    ("top".into(), format!("{y:.1}px")),
+                    ("width".into(), format!("{w:.1}px")),
+                    ("height".into(), format!("{h:.1}px")),
+                    ("background".into(), "#ffffff".into()),
+                ]),
+            }),
+        }],
+    )
+}
+
 /// The selection's resize handle (screen rect at the box's south-east corner).
 pub(crate) fn selection_handle(camera: Camera, origin: (f32, f32), rect: [f32; 4]) -> Rect {
     let se = camera.to_screen(origin, [rect[0] + rect[2], rect[1] + rect[3], 0.0, 0.0]);
@@ -1051,6 +1132,43 @@ mod tests {
             "text painted: {:?}",
             ui.boxes.iter().map(|b| &b.kind).collect::<Vec<_>>()
         );
+    }
+
+    /// A fresh design opens with one seeded page frame selected instead of a blank page (owner
+    /// live check, sprint 007): the inspector never says "select a frame" with nothing to select.
+    #[test]
+    fn a_fresh_design_opens_with_a_seeded_page_frame() {
+        let dir = tempfile::tempdir().expect("temp");
+        let project = dir.path().join("app");
+        std::fs::create_dir_all(&project).expect("project");
+        let db_path = dir.path().join("canvas.db");
+        let mut links = BTreeMap::new();
+        let mut ui = CanvasUi::new();
+        ui.load(&project, &db_path, &mut links).expect("load");
+        let doc = ui.document.as_ref().expect("doc");
+        assert_eq!(doc.ordered_roots().len(), 1, "one seeded frame");
+        assert_eq!(ui.selected.as_deref(), Some("page-1"));
+        assert!(ui.node_rect("page-1").is_some(), "seeded frame laid out");
+        // Reopening the same project does not seed a second frame.
+        let mut again = CanvasUi::new();
+        again.load(&project, &db_path, &mut links).expect("reload");
+        assert_eq!(
+            again.document.as_ref().expect("doc").ordered_roots().len(),
+            1
+        );
+    }
+
+    /// The inspector's New frame button adds and selects a frame (B18 empty state).
+    #[test]
+    fn new_frame_button_adds_and_selects_a_frame() {
+        let mut ui = ui_with_sample();
+        ui.new_frame_rect = Some(Rect::new(10.0, 10.0, 100.0, 28.0));
+        let before = ui.document.as_ref().expect("doc").node_count();
+        assert!(ui.press(20.0, 20.0));
+        let doc = ui.document.as_ref().expect("doc");
+        assert_eq!(doc.node_count(), before + 1);
+        assert!(ui.selected.is_some(), "the new frame is selected");
+        assert!(ui.node_rect(ui.selected.as_deref().unwrap_or("")).is_some());
     }
 
     #[test]

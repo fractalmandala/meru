@@ -40,6 +40,7 @@ pub(crate) fn draw(ui: &mut CanvasUi, look: &Look, frame: &mut Frame<'_>, size: 
     ui.field_rects.clear();
     ui.retry_rect = None;
     ui.export_rect = None;
+    ui.new_frame_rect = None;
 
     let canvas_bg = if look.dark {
         Color::hex(0x2b2d30)
@@ -263,6 +264,17 @@ fn draw_inspector(ui: &mut CanvasUi, look: &Look, frame: &mut Frame<'_>, panel: 
             look.muted,
             panel,
         );
+        // A fresh design has no frame to select: offer to make one (owner live check).
+        let btn = Rect::new(content_x, y + 28.0, content_w, 28.0);
+        frame.rect_clipped(btn, 5.0, look.accent, panel);
+        frame.text(
+            Font::ui(12.0),
+            (btn.x + btn.w / 2.0, btn.y + 18.0),
+            "New frame",
+            Color::hex(0xffffff),
+            btn,
+        );
+        ui.new_frame_rect = Some(btn);
         return;
     };
 

@@ -15,7 +15,7 @@ updated: 2026-12-25
 | Command | Result |
 | --- | --- |
 | `nice -n 10 cargo test -j 2 -p meru-canvas-model -p meru-canvas-css -p meru-canvas-layout -p meru-canvas-db -p meru-canvas-jsx -p winc-config` | Taken crates: model 80, css 16, layout 3, db 58, jsx 15 — 172, all pass. winc-config (a Meru crate): 74. |
-| `nice -n 10 cargo test -j 2 -p winc-app --lib canvas` | 32 passed |
+| `nice -n 10 cargo test -j 2 -p winc-app --lib canvas` | 34 passed |
 | `nice -n 10 cargo test -j 2 -p winc-app --lib design` | 44 passed |
 | `nice -n 10 cargo clippy -j 2 -p winc-app -p meru-canvas-db --all-targets -- -D warnings` | No warnings |
 | `nice -n 10 cargo build -j 2 -p winc -p winc-pty` | Built; copied to `/tmp/meru-live` |

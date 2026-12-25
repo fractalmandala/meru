@@ -31,7 +31,7 @@ Export writes one frame as Svelte 5 into the project; the file header reads "exp
 ## Checks
 
 - Taken crates: model 80, css 16, layout 3, database 58, jsx 15 — 172 tests, all pass. (winc-config, a Meru crate, adds 74.)
-- Editor canvas and design tests: canvas 32, design 44 — pass. Clippy is clean on the changed crates.
+- Editor canvas and design tests: canvas 34, design 44 — pass. Clippy is clean on the changed crates.
 - Headless snapshots show the Canvas window in light and dark, at two zooms: a selected card frame with its text, the inspector fields, and the Export Svelte button.
 - The command-line tool, run for real on a temp project: read creates the design, export writes a Svelte file, and a bad intent fails without writing.
 - Export opens in the editor: a real service and a temp project — the button's press, the written file with its header, and the open tab in the project's code window are all tested.
