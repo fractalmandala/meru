@@ -1,19 +1,27 @@
 //! Notes mode: a virtual tree of markdown folders, not one vault.
 //!
-//! A folder counts when it has `.fdesign-md.yaml` at its root. That folder's own
-//! markdown files show only when `files: true`. Subfolders show only when the
-//! marker lists them in `include`. Removing a folder from `include` hides it and
-//! everything in it. The groups (Fdesign, Projects, Wiki, Archive, Notes, Other)
-//! are labels, not folders.
+//! The scan follows the Yuj discipline (`apps/yuj`, `MarkedScanner`):
 //!
-//! The scan runs on a background thread. The previous tree stays on screen while
-//! a fresh scan runs, so opening Notes never blocks the window.
+//! - A persisted index (`notes-index.txt` beside the config file) records every
+//!   visited folder's mtime stamp, its subfolder names, and the roots found.
+//!   Opening Notes shows the indexed roots at once; a background pass confirms.
+//! - A pass stats each known folder and reads only those whose stamp changed
+//!   (plus anything new under them). Unchanged folders are never re-read.
+//!   The first pass (or a damaged index) reads everything.
+//! - A folder holding `.fdesign-md.yaml` is one tree: the walk never descends
+//!   past it, and nothing inside it becomes a root of its own. What shows inside
+//!   is governed by that folder's spec alone: `files`, `include`, `exclude`.
+//! - One pass at a time. A rescan requested while busy is dropped; the pass in
+//!   flight already sees the latest disk state.
+//!
+//! The groups (Fdesign, Projects, Wiki, Archive, Notes, Other) are labels, not
+//! folders, and they start collapsed.
 #![allow(
     clippy::disallowed_methods,
     reason = "notes mode only reads and writes markdown on this machine, under the home folder"
 )]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -25,15 +33,29 @@ use super::super::App;
 use crate::field::TextField;
 
 const MARKER: &str = ".fdesign-md.yaml";
+const INDEX_HEADER: &str = "!yuj-marked 1";
+const INDEX_NAME: &str = "notes-index.txt";
+/// Folder names never entered, as in Yuj's scanner.
 const SKIP: &[&str] = &[
-    ".git",
     "node_modules",
+    "Library",
     "target",
     "dist",
-    ".build",
-    "Library",
-    ".Trash",
+    "build",
+    "out",
+    "vendor",
+    "Pods",
+    "DerivedData",
+    "__pycache__",
+    "Applications",
 ];
+/// Deepest level below a search root the walk looks for a marker. Real markers
+/// sit within three levels of their root; six leaves room to spare.
+const MAX_DEPTH: u8 = 6;
+const MAX_DIRS: usize = 400_000;
+
+/// Group labels that start collapsed.
+const GROUPS: [&str; 6] = ["Fdesign", "Projects", "Wiki", "Archive", "Notes", "Other"];
 
 /// One row in the notes sidebar.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,12 +86,26 @@ impl NotesRow {
     }
 }
 
+/// One indexed folder: mtime stamp, subfolder names, and whether it is marked.
+#[derive(Clone)]
+struct IndexNode {
+    stamp: u64,
+    subs: Vec<String>,
+    marked: bool,
+}
+
+/// The persisted scan index, in Yuj's `marked.txt` format.
+#[derive(Clone, Default)]
+struct IndexData {
+    dirs: HashMap<PathBuf, IndexNode>,
+    roots: HashSet<PathBuf>,
+}
+
 /// The scanned notes tree, its fold state, filter, and scroll position.
-#[derive(Default)]
 pub struct NotesIndex {
     /// Visible rows: the model tree with collapsed branches and the filter applied.
     pub rows: Vec<NotesRow>,
-    /// Collapsed group and folder keys.
+    /// Collapsed group and folder keys. Groups start collapsed.
     pub collapsed: HashSet<String>,
     /// Name filter text.
     pub filter: TextField,
@@ -79,9 +115,30 @@ pub struct NotesIndex {
     pub max_scroll: f32,
     pub(crate) scanned: bool,
     scanning: bool,
-    receiver: Option<mpsc::Receiver<Vec<NotesRow>>>,
+    receiver: Option<mpsc::Receiver<(Vec<NotesRow>, IndexData)>>,
     last_poll: Option<Instant>,
     pub(crate) model: Vec<NotesRow>,
+    index: IndexData,
+    index_loaded: bool,
+}
+
+impl Default for NotesIndex {
+    fn default() -> Self {
+        Self {
+            rows: Vec::new(),
+            collapsed: GROUPS.iter().map(|g| format!("G:{g}")).collect(),
+            filter: TextField::default(),
+            scroll: 0.0,
+            max_scroll: 0.0,
+            scanned: false,
+            scanning: false,
+            receiver: None,
+            last_poll: None,
+            model: Vec::new(),
+            index: IndexData::default(),
+            index_loaded: false,
+        }
+    }
 }
 
 impl NotesIndex {
@@ -157,11 +214,324 @@ fn home() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// The six search roots, one per group in the spec.
+fn search_bases(home: &Path) -> Vec<PathBuf> {
+    vec![
+        home.join(".fdesign"),
+        home.join("ars-docs"),
+        home.join("fractaldesign"),
+        home.join("projectguppy"),
+        home.join("wiki"),
+        home.join("fractalmandala"),
+    ]
+}
+
+fn index_path() -> Option<PathBuf> {
+    winc_config::config_path().map(|p| p.with_file_name(INDEX_NAME))
+}
+
+/// Modification time in nanoseconds since the epoch; 0 when unreadable.
+fn stamp(path: &Path) -> u64 {
+    fs::symlink_metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
+}
+
+impl IndexData {
+    fn load(path: &Path) -> Self {
+        let Ok(text) = fs::read_to_string(path) else {
+            return Self::default();
+        };
+        Self::parse(&text)
+    }
+
+    fn parse(text: &str) -> Self {
+        let mut idx = Self::default();
+        if !text.starts_with(INDEX_HEADER) {
+            return idx;
+        }
+        for line in text.lines().skip(1) {
+            let parts: Vec<&str> = line.split('\t').collect();
+            if parts.len() < 2 {
+                continue;
+            }
+            match parts[0] {
+                "dir" if parts.len() >= 3 => {
+                    if let Ok(stamp) = parts[1].parse::<u64>() {
+                        idx.dirs.insert(
+                            PathBuf::from(parts[2]),
+                            IndexNode {
+                                stamp,
+                                subs: parts[3..].iter().map(|s| (*s).to_owned()).collect(),
+                                marked: false,
+                            },
+                        );
+                    }
+                }
+                "root" => {
+                    idx.roots.insert(PathBuf::from(parts[1]));
+                }
+                _ => {}
+            }
+        }
+        for root in &idx.roots {
+            if let Some(node) = idx.dirs.get_mut(root) {
+                node.marked = true;
+            }
+        }
+        idx
+    }
+
+    fn save_text(&self) -> String {
+        let mut out = format!("{INDEX_HEADER}\n");
+        let mut dirs: Vec<_> = self.dirs.iter().collect();
+        dirs.sort_by(|a, b| a.0.cmp(b.0));
+        for (dir, node) in dirs {
+            out.push_str(&format!("dir\t{}\t{}", node.stamp, dir.display()));
+            for sub in &node.subs {
+                out.push('\t');
+                out.push_str(sub);
+            }
+            out.push('\n');
+        }
+        let mut roots: Vec<_> = self.roots.iter().collect();
+        roots.sort();
+        for root in roots {
+            out.push_str(&format!("root\t{}\n", root.display()));
+        }
+        out
+    }
+
+    fn save(&self, path: &Path) {
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let tmp = path.with_extension("txt.tmp");
+        if fs::write(&tmp, self.save_text()).is_ok() {
+            let _ = fs::rename(&tmp, path);
+        }
+    }
+}
+
+/// One incremental pass over `bases`, Yuj-style. Returns the roots found and how
+/// many folders were actually read. Unchanged folders (same stamp) are not read:
+/// their recorded subfolders are walked instead.
+fn run_pass(bases: &[PathBuf], index: &mut IndexData, full: bool) -> (Vec<PathBuf>, usize) {
+    let full = full || index.dirs.is_empty();
+    let mut found: HashSet<PathBuf> = if full {
+        HashSet::new()
+    } else {
+        index.roots.clone()
+    };
+    let mut seen: HashSet<PathBuf> = HashSet::with_capacity(index.dirs.len());
+    let mut visited = 0usize;
+    let mut read = 0usize;
+    let mut stack: Vec<(PathBuf, u8)> = bases.iter().map(|b| (b.clone(), 0)).collect();
+    while let Some((dir, depth)) = stack.pop() {
+        if visited >= MAX_DIRS {
+            break;
+        }
+        visited += 1;
+        let now = stamp(&dir);
+        if !full
+            && now != 0
+            && let Some(cached) = index.dirs.get(&dir)
+            && cached.stamp == now
+        {
+            seen.insert(dir.clone());
+            if depth < MAX_DEPTH {
+                for sub in &cached.subs {
+                    stack.push((dir.join(sub), depth + 1));
+                }
+            }
+            continue;
+        }
+        let Ok(rd) = fs::read_dir(&dir) else {
+            continue;
+        };
+        read += 1;
+        let mut marked = false;
+        let mut under: Vec<String> = Vec::new();
+        for entry in rd.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if kind.is_file() && name == MARKER {
+                marked = true;
+                continue;
+            }
+            // Dot names and skipped names are never entered; symlinks to
+            // directories are not followed (file_type does not follow).
+            if kind.is_dir() && !name.starts_with('.') && !SKIP.contains(&name) {
+                under.push(name.to_owned());
+            }
+        }
+        seen.insert(dir.clone());
+        index.dirs.insert(
+            dir.clone(),
+            IndexNode {
+                stamp: now,
+                subs: if marked { Vec::new() } else { under.clone() },
+                marked,
+            },
+        );
+        if marked {
+            found.insert(dir);
+            continue;
+        }
+        found.remove(&dir);
+        if depth < MAX_DEPTH {
+            for sub in under {
+                stack.push((dir.join(sub), depth + 1));
+            }
+        }
+    }
+    // Gone from disk, lost its marker unseen, or nested inside another root.
+    found.retain(|root| root.join(MARKER).is_file());
+    let outer: Vec<PathBuf> = found.iter().cloned().collect();
+    found.retain(|root| {
+        !outer
+            .iter()
+            .any(|o| o != root && root.starts_with(o))
+    });
+    index.dirs.retain(|dir, _| seen.contains(dir));
+    index.roots = found.iter().cloned().collect();
+    let mut roots: Vec<PathBuf> = found.into_iter().collect();
+    roots.sort();
+    (roots, read)
+}
+
 struct Applicable {
     title: String,
     path: PathBuf,
-    files_here: bool,
+    files: bool,
     include: Vec<String>,
+    exclude: Vec<String>,
+}
+
+impl Applicable {
+    /// The whole folder: the fallback when the spec cannot be read or parsed.
+    fn whole(path: PathBuf) -> Self {
+        Self {
+            title: path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("Notes")
+                .to_owned(),
+            path,
+            files: true,
+            include: vec!["*".to_owned()],
+            exclude: Vec::new(),
+        }
+    }
+
+    fn excluded(&self, rel: &str) -> bool {
+        self.exclude
+            .iter()
+            .any(|e| e != "*" && (rel == e || under_rel(rel, e)))
+    }
+}
+
+/// Is `rel` strictly inside `path`? (`a/b` is under `a`.)
+fn under_rel(rel: &str, path: &str) -> bool {
+    rel.len() > path.len()
+        && rel.starts_with(path)
+        && rel.as_bytes().get(path.len()) == Some(&b'/')
+}
+
+/// Read a folder's spec. A missing marker means the whole folder; an unreadable
+/// or invalid one does the same (a typo must never hide notes), as in Yuj.
+fn read_spec(dir: &Path) -> Applicable {
+    let marker = dir.join(MARKER);
+    let whole = || Applicable::whole(dir.to_path_buf());
+    let Ok(text) = fs::read_to_string(&marker) else {
+        return whole();
+    };
+    let mut spec = Applicable {
+        title: dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("Notes")
+            .to_owned(),
+        path: dir.to_path_buf(),
+        files: true,
+        include: Vec::new(),
+        exclude: Vec::new(),
+    };
+    let mut key = String::new();
+    let mut invalid = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(item) = line.strip_prefix('-') {
+            let item = item.trim().trim_matches('"').trim_matches('\'');
+            match key.as_str() {
+                "include" => spec.include.push(item.to_owned()),
+                "exclude" => spec.exclude.push(item.to_owned()),
+                _ => invalid = true,
+            }
+            continue;
+        }
+        let Some((k, v)) = line.split_once(':') else {
+            invalid = true;
+            continue;
+        };
+        key = k.trim().to_ascii_lowercase();
+        let value = v.trim().trim_matches('"').trim_matches('\'');
+        match key.as_str() {
+            "version" => {
+                if !value.is_empty() && value != "1" {
+                    invalid = true;
+                }
+            }
+            "title" => {
+                if !value.is_empty() {
+                    spec.title = value.to_owned();
+                }
+            }
+            "files" => match value {
+                "" | "true" | "yes" => spec.files = true,
+                "false" | "no" => spec.files = false,
+                _ => invalid = true,
+            },
+            "include" | "exclude" => {
+                let items = parse_list(value);
+                if key == "include" {
+                    spec.include.extend(items);
+                } else {
+                    spec.exclude.extend(items);
+                }
+            }
+            _ => invalid = true,
+        }
+    }
+    if invalid {
+        return whole();
+    }
+    spec
+}
+
+fn parse_list(value: &str) -> Vec<String> {
+    let value = value.trim();
+    if let Some(inner) = value.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+        inner
+            .split(',')
+            .map(|s| s.trim().trim_matches('"').trim_matches('\'').to_owned())
+            .filter(|s| !s.is_empty())
+            .collect()
+    } else if value.is_empty() {
+        Vec::new()
+    } else {
+        vec![value.to_owned()]
+    }
 }
 
 impl App {
@@ -177,7 +547,7 @@ impl App {
     }
 
     /// Show the notes tree. Clicking the notes tab again returns to files.
-    /// Starts a background scan; the previous tree (or a loading line) shows at once.
+    /// The indexed roots show at once; a background pass confirms them.
     pub(in crate::app) fn toggle_notes_mode(&mut self) {
         use crate::layout::SidebarView;
         if self.panels.sidebar.view == SidebarView::Notes {
@@ -191,54 +561,76 @@ impl App {
         self.request_redraw();
     }
 
-    /// Start a background scan unless one is already running.
+    /// Start one background pass unless one is already running. On the first
+    /// entry the persisted index is loaded and its roots are shown at once,
+    /// the way Yuj shows the last pass's roots before confirming them.
     pub(crate) fn rescan_notes(&mut self) {
-        if self.notes.scanning {
+        if self.notes.receiver.is_some() {
             return;
+        }
+        if !self.notes.index_loaded {
+            self.notes.index_loaded = true;
+            if let Some(path) = index_path() {
+                self.notes.index = IndexData::load(&path);
+            }
+            if !self.notes.index.roots.is_empty() {
+                let roots: Vec<PathBuf> = self.notes.index.roots.iter().cloned().collect();
+                self.notes.model = rows_for_roots(&roots, &self.notes_dir(), &home());
+                self.notes.scanned = true;
+                self.notes.rebuild_visible();
+            }
         }
         self.notes.scanning = true;
         self.notes.last_poll = None;
         let (tx, rx) = mpsc::channel();
-        let root = home();
+        let bases = search_bases(&home());
         let notes_dir = self.notes_dir();
+        let mut index = self.notes.index.clone();
+        let home_dir = home();
         std::thread::spawn(move || {
-            let _ = tx.send(scan(&root, &notes_dir));
+            let bases: Vec<PathBuf> = bases;
+            let (roots, read) = run_pass(&bases, &mut index, false);
+            let changed = read > 0;
+            if changed && let Some(path) = index_path() {
+                index.save(&path);
+            }
+            let rows = rows_for_roots(&roots, &notes_dir, &home_dir);
+            let _ = tx.send((rows, index));
         });
         self.notes.receiver = Some(rx);
     }
 
-    /// Poll the background scan. Called every frame while Notes is drawn.
+    /// Poll the background pass. Called every frame while Notes is drawn.
     pub(crate) fn ensure_notes(&mut self) {
-        if !self.notes.scanning {
+        if self.notes.receiver.is_none() {
             return;
         }
         let now = Instant::now();
         if self
             .notes
             .last_poll
-            .is_some_and(|t| now.duration_since(t) < std::time::Duration::from_millis(150))
+            .is_some_and(|t| now.duration_since(t) < std::time::Duration::from_millis(120))
         {
             return;
         }
         self.notes.last_poll = Some(now);
         let done = match self.notes.receiver.as_ref() {
             Some(rx) => match rx.try_recv() {
-                Ok(rows) => Some(rows),
+                Ok(pair) => Some(pair),
                 Err(mpsc::TryRecvError::Empty) => None,
-                Err(mpsc::TryRecvError::Disconnected) => Some(Vec::new()),
+                Err(mpsc::TryRecvError::Disconnected) => Some((Vec::new(), IndexData::default())),
             },
             None => None,
         };
-        if let Some(rows) = done {
+        if let Some((rows, index)) = done {
             self.notes.model = rows;
+            self.notes.index = index;
             self.notes.scanned = true;
             self.notes.scanning = false;
             self.notes.receiver = None;
             self.notes.rebuild_visible();
-            self.request_redraw();
-        } else {
-            self.request_redraw();
         }
+        self.request_redraw();
     }
 
     /// Toggle one group or folder row open or closed.
@@ -362,33 +754,39 @@ fn ensure_marker(dir: &Path) {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("Notes");
-    let _ = fs::write(marker, format!("version: 1\ntitle: {title}\nfiles: true\n"));
+    let _ = fs::write(
+        marker,
+        format!("version: 1\ntitle: {title}\nfiles: true\n"),
+    );
 }
 
-fn scan(home: &Path, notes_dir: &Path) -> Vec<NotesRow> {
-    let mut found = Vec::new();
-    for root in [
-        home.join(".fdesign"),
-        home.join("ars-docs"),
-        home.join("fractaldesign"),
-        home.join("projectguppy"),
-        home.join("wiki"),
-        home.join("fractalmandala"),
-    ] {
-        walk_markers(&root, 0, &mut found);
-    }
+/// Rows for all found roots, grouped. Notes and Other are appended last, in
+/// the order the spec lists the groups.
+fn rows_for_roots(roots: &[PathBuf], notes_dir: &Path, home_dir: &Path) -> Vec<NotesRow> {
     let mut rows = Vec::new();
-    push_group(&mut rows, "Fdesign", &found, |path| {
-        under(path, &home.join(".fdesign")) || under(path, &home.join("ars-docs"))
+    let group = |rows: &mut Vec<NotesRow>, label: &'static str, keep: &dyn Fn(&Path) -> bool| {
+        rows.push(NotesRow::Group(label));
+        let mut theirs: Vec<&PathBuf> = roots.iter().filter(|r| keep(r)).collect();
+        theirs.sort();
+        for root in theirs {
+            let spec = read_spec(root);
+            rows.push(NotesRow::Folder {
+                title: spec.title.clone(),
+                path: root.clone(),
+                depth: 1,
+            });
+            collection_rows(&spec, rows);
+        }
+    };
+    group(&mut rows, "Fdesign", &|p| {
+        under(p, &home_dir.join(".fdesign")) || under(p, &home_dir.join("ars-docs"))
     });
-    push_group(&mut rows, "Projects", &found, |path| {
-        under(path, &home.join("fractaldesign")) || under(path, &home.join("projectguppy"))
+    group(&mut rows, "Projects", &|p| {
+        under(p, &home_dir.join("fractaldesign")) || under(p, &home_dir.join("projectguppy"))
     });
-    push_group(&mut rows, "Wiki", &found, |path| {
-        under(path, &home.join("wiki"))
-    });
-    push_group(&mut rows, "Archive", &found, |path| {
-        under(path, &home.join("fractalmandala"))
+    group(&mut rows, "Wiki", &|p| under(p, &home_dir.join("wiki")));
+    group(&mut rows, "Archive", &|p| {
+        under(p, &home_dir.join("fractalmandala"))
     });
     rows.push(NotesRow::Group("Notes"));
     rows.push(NotesRow::Folder {
@@ -400,7 +798,7 @@ fn scan(home: &Path, notes_dir: &Path) -> Vec<NotesRow> {
         rows.push(file_row(file, 2));
     }
     rows.push(NotesRow::Group("Other"));
-    for dir in [home.join("Downloads"), home.join("Desktop")] {
+    for dir in [home_dir.join("Downloads"), home_dir.join("Desktop")] {
         for file in markdown_in(&dir, false) {
             rows.push(file_row(file, 1));
         }
@@ -408,38 +806,70 @@ fn scan(home: &Path, notes_dir: &Path) -> Vec<NotesRow> {
     rows
 }
 
-fn push_group(
-    rows: &mut Vec<NotesRow>,
-    label: &'static str,
-    found: &[Applicable],
-    keep: impl Fn(&Path) -> bool,
-) {
-    rows.push(NotesRow::Group(label));
-    let mut items: Vec<_> = found.iter().filter(|item| keep(&item.path)).collect();
-    items.sort_by(|a, b| a.title.cmp(&b.title));
-    for item in items {
-        rows.push(NotesRow::Folder {
-            title: item.title.clone(),
-            path: item.path.clone(),
-            depth: 1,
-        });
-        if item.files_here {
-            for file in markdown_in(&item.path, false) {
+/// The files and included folders of one collection, under its folder row.
+fn collection_rows(spec: &Applicable, rows: &mut Vec<NotesRow>) {
+    if spec.files {
+        for file in markdown_in(&spec.path, false) {
+            if !spec.excluded(file_name(&file)) {
                 rows.push(file_row(file, 2));
             }
         }
-        for name in &item.include {
-            let child = item.path.join(name);
-            if !child.is_dir() {
+    }
+    if spec.include.iter().any(|i| i == "*") {
+        for child in subdirs(&spec.path) {
+            let rel = child
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_owned();
+            if spec.excluded(&rel) {
                 continue;
             }
             rows.push(NotesRow::Folder {
-                title: name.clone(),
+                title: rel.clone(),
                 path: child.clone(),
                 depth: 2,
             });
             for file in markdown_in(&child, true) {
                 rows.push(file_row(file, 3));
+            }
+        }
+        return;
+    }
+    for inc in &spec.include {
+        if spec.excluded(inc) {
+            continue;
+        }
+        // Walk the include path component by component (it may be nested, `a/b`):
+        // intermediate folders show as folders, with their own files; the last
+        // component carries everything inside it.
+        let parts: Vec<&str> = inc.split('/').filter(|s| !s.is_empty() && *s != ".").collect();
+        let mut cur = spec.path.clone();
+        let mut rel = String::new();
+        for (i, part) in parts.iter().enumerate() {
+            if !rel.is_empty() {
+                rel.push('/');
+            }
+            rel.push_str(part);
+            cur = cur.join(part);
+            if !cur.is_dir() {
+                break;
+            }
+            let depth = 2 + i as u8;
+            rows.push(NotesRow::Folder {
+                title: (*part).to_owned(),
+                path: cur.clone(),
+                depth,
+            });
+            let last = i + 1 == parts.len();
+            if last {
+                for file in markdown_in(&cur, true) {
+                    rows.push(file_row(file, depth + 1));
+                }
+            } else {
+                for file in markdown_in(&cur, false) {
+                    rows.push(file_row(file, depth + 1));
+                }
             }
         }
     }
@@ -454,78 +884,30 @@ fn file_row(path: PathBuf, depth: u8) -> NotesRow {
     NotesRow::File { name, path, depth }
 }
 
+fn file_name(path: &Path) -> &str {
+    path.file_name().and_then(|n| n.to_str()).unwrap_or("")
+}
+
+fn subdirs(dir: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<PathBuf> = rd
+        .flatten()
+        .filter(|e| {
+            e.file_type().is_ok_and(|k| k.is_dir())
+                && e.file_name()
+                    .to_str()
+                    .is_some_and(|n| !n.starts_with('.') && !SKIP.contains(&n))
+        })
+        .map(|e| e.path())
+        .collect();
+    out.sort();
+    out
+}
+
 fn under(path: &Path, root: &Path) -> bool {
     path.starts_with(root)
-}
-
-/// Find applicable folders under `dir`. A folder with a marker is recorded and
-/// its subtree is not walked: what shows inside it is governed by its own
-/// marker (`files` and `include`), never by a nested marker.
-fn walk_markers(dir: &Path, depth: u8, out: &mut Vec<Applicable>) {
-    if depth > 8 || !dir.is_dir() {
-        return;
-    }
-    let marker = dir.join(MARKER);
-    if marker.is_file() {
-        if let Some(item) = read_marker(dir, &marker) {
-            out.push(item);
-        }
-        return;
-    }
-    let Ok(rd) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut entries: Vec<_> = rd.flatten().collect();
-    entries.sort_by_key(|e| e.file_name());
-    for entry in entries {
-        let path = entry.path();
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        if SKIP.contains(&name) || (name.starts_with('.') && name != ".fdesign") {
-            continue;
-        }
-        if path.is_dir() {
-            walk_markers(&path, depth + 1, out);
-        }
-    }
-}
-
-fn read_marker(dir: &Path, marker: &Path) -> Option<Applicable> {
-    let text = fs::read_to_string(marker).ok()?;
-    let mut title = dir
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("Notes")
-        .to_owned();
-    let mut files_here = false;
-    let mut include = Vec::new();
-    let mut in_include = false;
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if let Some(rest) = line.strip_prefix("title:") {
-            title = rest.trim().trim_matches('"').to_owned();
-            in_include = false;
-        } else if let Some(rest) = line.strip_prefix("files:") {
-            files_here = rest.trim() == "true";
-            in_include = false;
-        } else if line.starts_with("include:") {
-            in_include = true;
-        } else if in_include && let Some(item) = line.strip_prefix('-') {
-            include.push(item.trim().trim_matches('"').to_owned());
-        } else if !line.starts_with('-') {
-            in_include = false;
-        }
-    }
-    Some(Applicable {
-        title,
-        path: dir.to_path_buf(),
-        files_here,
-        include,
-    })
 }
 
 fn markdown_in(dir: &Path, nested: bool) -> Vec<PathBuf> {
@@ -545,17 +927,20 @@ fn collect_md(dir: &Path, nested: bool, depth: u8, out: &mut Vec<PathBuf>) {
     let mut entries: Vec<_> = rd.flatten().collect();
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
-        let path = entry.path();
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
             continue;
         };
         if SKIP.contains(&name) || name.starts_with('.') {
             continue;
         }
-        if path.is_file() && is_markdown(name) {
-            out.push(path);
-        } else if nested && path.is_dir() {
-            collect_md(&path, true, depth + 1, out);
+        if kind.is_file() && is_markdown(name) {
+            out.push(entry.path());
+        } else if nested && kind.is_dir() {
+            collect_md(&entry.path(), true, depth + 1, out);
         }
     }
 }
@@ -584,6 +969,14 @@ pub fn row_rect(list: Rect, index: usize, scroll: f32, row_h: f32) -> Rect {
         list.w,
         row_h,
     )
+}
+
+/// The synchronous full scan, kept for tests.
+#[cfg(test)]
+fn scan(home_dir: &Path, notes_dir: &Path) -> Vec<NotesRow> {
+    let mut index = IndexData::default();
+    let (roots, _) = run_pass(&search_bases(home_dir), &mut index, true);
+    rows_for_roots(&roots, notes_dir, home_dir)
 }
 
 #[cfg(test)]
@@ -629,6 +1022,64 @@ mod tests {
         assert!(names.iter().any(|n| n == "kept"), "{names:?}");
         assert!(!names.iter().any(|n| n == "gone"), "{names:?}");
         assert!(!names.iter().any(|n| n == "Gone"), "{names:?}");
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    /// Groups start collapsed: a fresh index shows only the six group rows
+    /// once the model is rebuilt from a scan.
+    #[test]
+    fn groups_start_collapsed() {
+        let home = std::env::temp_dir().join(format!("meru-notes-fold-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let base = home.join("ars-docs/alldocs/00fdesign");
+        write(&base.join("own.md"), "x");
+        write(
+            &base.join(".fdesign-md.yaml"),
+            "title: FDesign\nfiles: true\n",
+        );
+        let mut index = NotesIndex::default();
+        index.model = scan(&home, &home.join("ars-docs/alldocs/00quicknotes"));
+        index.rebuild_visible();
+        let groups: Vec<&str> = index
+            .rows
+            .iter()
+            .filter_map(|r| match r {
+                NotesRow::Group(g) => Some(*g),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            groups,
+            ["Fdesign", "Projects", "Wiki", "Archive", "Notes", "Other"],
+            "{groups:?}"
+        );
+        assert!(
+            index.rows.iter().all(|r| matches!(r, NotesRow::Group(_))),
+            "only collapsed group headers show: {:?}",
+            index.rows
+        );
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    /// A second pass over an unchanged tree reads nothing: the stamps match.
+    #[test]
+    fn second_pass_reads_nothing() {
+        let home = std::env::temp_dir().join(format!("meru-notes-inc-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let base = home.join("wiki");
+        write(&base.join("a/note.md"), "x");
+        write(
+            &base.join(".fdesign-md.yaml"),
+            "version: 1\ntitle: Wiki\nfiles: true\n",
+        );
+        let mut index = IndexData::default();
+        let bases = search_bases(&home);
+        let (roots, read) = run_pass(&bases, &mut index, true);
+        assert_eq!(roots.len(), 1, "{roots:?}");
+        assert!(read > 0);
+        let (roots2, read2) = run_pass(&bases, &mut index, false);
+        assert_eq!(roots2, roots);
+        assert_eq!(read2, 0, "unchanged stamps must not re-read");
         let _ = fs::remove_dir_all(&home);
     }
 }

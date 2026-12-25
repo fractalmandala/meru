@@ -18,6 +18,19 @@ A plus button, left of the view tabs, creates a timestamped markdown file in the
 
 Hungnotes uses that same folder. Settings, Files, Notes folder can change the path (`files.notesDir`). Opening Hungnotes no longer creates a blank file. It opens the newest note, or stays empty when the folder has none.
 
+## Yuj scan discipline
+
+The scan now follows Yuj’s `MarkedScanner`: a persisted index
+(`notes-index.txt` beside the config) records each folder’s mtime stamp and
+subfolders. Opening Notes shows the indexed roots at once. A background pass
+stats known folders and reads only changed ones; after the first pass a repeat
+pass reads nothing (measured on this home folder: full pass 16,924 folders,
+repeat pass 0 read in about 100 ms in a debug build). One pass at a time.
+Spec reading also follows Yuj: `files` defaults to true, an unreadable spec
+shows the whole folder, `exclude` removes included paths, and include entries
+may be nested (`a/b`). No FSEvents watcher yet: each entry to Notes runs the
+cheap incremental pass.
+
 ## Rebuild
 
 The first build scanned synchronously on every click (the window froze) and

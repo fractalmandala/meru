@@ -567,6 +567,7 @@ fn notes_groups_collapse_and_filter() {
         NotesRow::File { name: "keep.md".into(), path: folder.join("keep.md"), depth: 2 },
         NotesRow::File { name: "skip.md".into(), path: folder.join("skip.md"), depth: 2 },
     ];
+    app.notes.collapsed.clear();
     app.notes.rebuild_visible();
     assert_eq!(app.notes.rows.len(), 4);
     app.toggle_notes_row(0);
