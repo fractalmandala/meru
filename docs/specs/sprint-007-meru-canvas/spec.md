@@ -3,7 +3,7 @@ title: Meru Canvas
 type: spec
 sprint: "007"
 backlog: X-06
-status: draft
+status: approved
 created: 2026-12-25
 updated: 2026-12-25
 ---
