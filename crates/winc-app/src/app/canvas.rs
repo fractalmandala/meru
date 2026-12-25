@@ -30,6 +30,7 @@ use super::{App, UserEvent};
 use crate::keymap::{self, Action, Context, KeyCode, Lookup, Mods, Stroke};
 use crate::theme::Palette;
 use crate::winc::{Envelope, Recipient, Request};
+use meru_design::ElementRef;
 
 /// The script message handler of the canvas page (`window.webkit.messageHandlers.meruCanvas`).
 pub(crate) const HANDLER: &str = "meruCanvas";
@@ -78,6 +79,28 @@ pub(crate) enum PageMessage {
     LiveRetry,
     /// Switch on a live frame of another Svelte project (B18).
     LiveSwitch(String),
+    /// An element was clicked inside a live frame (sprint 006b, B5): the frame and the element.
+    LiveSelect(LiveTarget, Box<ElementRef>),
+    /// An element was double-clicked inside a live frame (B8).
+    LiveOpen(LiveTarget, Box<ElementRef>),
+    /// Open in Design view from the frame menu (B12).
+    LiveDesign(LiveTarget),
+    /// Open the target file in a code-window tab without focus (B17).
+    LiveOpenFile(LiveTarget),
+}
+
+/// A live frame as the page names it: what it shows and its width.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LiveTarget {
+    /// The Svelte project, relative to the Meru folder (`.` for the folder itself).
+    pub project: String,
+    /// The target: a route (`/about`) for a page, a `.svelte` file for a component.
+    pub target: String,
+    /// `page` or `component`.
+    pub page: bool,
+    /// The frame's width in pixels when it is one of the fixed widths; `None` for Natural or a
+    /// custom width (B5: the breakpoint is Fit then).
+    pub width: Option<u32>,
 }
 
 /// What the canvas page asks of the design session of its code window (sprint 006a).
@@ -89,6 +112,14 @@ pub(crate) enum LiveRequest {
     Retry,
     /// `live-switch`: open Svelte project `.0` in the session (B18).
     Switch(String),
+    /// `live-select`: select the element in Design view (B5).
+    Select(LiveTarget, Box<ElementRef>),
+    /// `live-open`: open the element's source at its line (B8).
+    Open(LiveTarget, Box<ElementRef>),
+    /// `live-design`: open the target in Design view (B12).
+    Design(LiveTarget),
+    /// `live-open-file`: open the target file in a tab (B17).
+    OpenFile(LiveTarget),
 }
 
 /// The state of the design session for the live frames, as the page gets it with
@@ -216,6 +247,21 @@ pub(crate) fn parse_message(text: &str) -> Option<PageMessage> {
                 .filter(|project| !project.is_empty())?
                 .to_owned(),
         )),
+        "live-select" | "live-open" | "live-design" | "live-open-file" => {
+            let live = json.get("live").and_then(parse_live_target)?;
+            match field("type")? {
+                "live-select" => Some(PageMessage::LiveSelect(
+                    live,
+                    Box::new(serde_json::from_value(json.get("ref")?.clone()).ok()?),
+                )),
+                "live-open" => Some(PageMessage::LiveOpen(
+                    live,
+                    Box::new(serde_json::from_value(json.get("ref")?.clone()).ok()?),
+                )),
+                "live-design" => Some(PageMessage::LiveDesign(live)),
+                _ => Some(PageMessage::LiveOpenFile(live)),
+            }
+        }
         "key" if flag("meta") => {
             let stroke = stroke_of(
                 field("key").unwrap_or(""),
@@ -226,6 +272,28 @@ pub(crate) fn parse_message(text: &str) -> Option<PageMessage> {
         }
         _ => None,
     }
+}
+
+/// Reads the `live` object of a live-select/live-open/live-design/live-open-file message.
+fn parse_live_target(json: &serde_json::Value) -> Option<LiveTarget> {
+    let project = json.get("project")?.as_str()?.to_owned();
+    let page = match json.get("kind")?.as_str()? {
+        "page" => true,
+        "component" => false,
+        _ => return None,
+    };
+    let target = json.get("target")?.as_str()?.to_owned();
+    let width = match json.get("width") {
+        Some(serde_json::Value::Number(n)) => n.as_u64().map(|w| w as u32),
+        Some(serde_json::Value::String(s)) => s.parse::<u32>().ok(),
+        _ => None,
+    };
+    Some(LiveTarget {
+        project,
+        target,
+        page,
+        width,
+    })
 }
 
 /// Whether the canvas window takes `message` from the frame `from` (fix round 1 of sprint 005).
@@ -259,7 +327,11 @@ pub(crate) fn accepts(
         | PageMessage::Key(_)
         | PageMessage::LiveStart(_)
         | PageMessage::LiveRetry
-        | PageMessage::LiveSwitch(_) => server.is_some_and(|server| from.origin == server),
+        | PageMessage::LiveSwitch(_)
+        | PageMessage::LiveSelect(_, _)
+        | PageMessage::LiveOpen(_, _)
+        | PageMessage::LiveDesign(_)
+        | PageMessage::LiveOpenFile(_) => server.is_some_and(|server| from.origin == server),
     }
 }
 
@@ -1059,6 +1131,16 @@ impl Canvas {
                     self.live_wanted = Some(project.clone());
                     Some(Followup::Live(LiveRequest::Switch(project)))
                 }
+                PageMessage::LiveSelect(live, r#ref) => {
+                    Some(Followup::Live(LiveRequest::Select(live, r#ref)))
+                }
+                PageMessage::LiveOpen(live, r#ref) => {
+                    Some(Followup::Live(LiveRequest::Open(live, r#ref)))
+                }
+                PageMessage::LiveDesign(live) => Some(Followup::Live(LiveRequest::Design(live))),
+                PageMessage::LiveOpenFile(live) => {
+                    Some(Followup::Live(LiveRequest::OpenFile(live)))
+                }
                 // The window keeps "Canvas — <project>" (B17).
                 PageMessage::Title(_) => None,
                 PageMessage::Key(stroke) => Some(Followup::Route(route_stroke(stroke))),
@@ -1675,6 +1757,65 @@ mod tests {
             None
         );
         assert_eq!(parse_message(r#"{"type":"live-stop"}"#), None);
+    }
+
+    /// Sprint 006b: the select/open/design/open-file messages parse, with their live target and
+    /// element reference.
+    #[test]
+    fn live_select_messages_parse() {
+        let page = r#"{"type":"live-select","live":{"project":".","kind":"page","target":"/about","width":768},"ref":{"file":"src/routes/about/+page.svelte","line":5,"col":3,"tag":"h1","text":"Hi"}}"#;
+        let expected_ref = ElementRef {
+            file: "src/routes/about/+page.svelte".to_owned(),
+            line: 5,
+            col: 3,
+            tag: "h1".to_owned(),
+            text: "Hi".to_owned(),
+            component: None,
+            fsi: None,
+            fsu: None,
+            i: None,
+            sel: None,
+            fs: None,
+        };
+        let expected = LiveTarget {
+            project: ".".to_owned(),
+            target: "/about".to_owned(),
+            page: true,
+            width: Some(768),
+        };
+        match parse_message(page) {
+            Some(PageMessage::LiveSelect(live, r#ref)) => {
+                assert_eq!(live, expected);
+                assert_eq!(*r#ref, expected_ref);
+            }
+            other => panic!("unexpected parse: {other:?}"),
+        }
+        // live-open carries the same fields.
+        let open = page.replace("live-select", "live-open");
+        assert!(matches!(parse_message(&open), Some(PageMessage::LiveOpen(..))));
+        // live-design and live-open-file carry only the target.
+        let design = r#"{"type":"live-design","live":{"project":".","kind":"component","target":"src/lib/Button.svelte","width":"natural"}}"#;
+        assert_eq!(
+            parse_message(design),
+            Some(PageMessage::LiveDesign(LiveTarget {
+                project: ".".to_owned(),
+                target: "src/lib/Button.svelte".to_owned(),
+                page: false,
+                width: None,
+            }))
+        );
+        let open_file = design.replace("live-design", "live-open-file");
+        assert!(matches!(
+            parse_message(&open_file),
+            Some(PageMessage::LiveOpenFile(..))
+        ));
+        // A malformed live object or a missing ref is nothing.
+        assert_eq!(parse_message(r#"{"type":"live-select"}"#), None);
+        assert_eq!(
+            parse_message(r#"{"type":"live-select","live":{"project":".","kind":"page","target":"/"}}"#),
+            None
+        );
+        assert_eq!(parse_message(r#"{"type":"live-design"}"#), None);
     }
 
     /// B33: a live frame is an `<iframe>` of the dev server inside the canvas page. Its messages

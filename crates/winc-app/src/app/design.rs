@@ -826,6 +826,9 @@ pub struct DesignState {
     /// The user stopped the dev server with the footer light (or the idle timeout did): the
     /// light stays grey until a new session starts.
     pub(crate) dev_server_stopped: bool,
+    /// A `canvas_select` whose target is not ready yet (sprint 006b, B5): the select and reveal
+    /// go out when the Design view bridge reports `ready` for that target.
+    pub(crate) pending_canvas_select: Option<ElementRef>,
     /// Cleared when [`Self::client`] is dropped: the events of a dropped daemon, its exit above
     /// all, are dropped too, so that they do not end the session that replaced it (Retry).
     client_current: Option<Arc<std::sync::atomic::AtomicBool>>,
@@ -893,6 +896,7 @@ impl DesignState {
             dev_origin: None,
             canvas_idle_since: None,
             dev_server_stopped: false,
+            pending_canvas_select: None,
             client_current: None,
             #[cfg(test)]
             test_events: None,
@@ -1971,6 +1975,7 @@ impl App {
                 let frame_name = self.design.bridge_frame.clone();
                 self.push_design_init_to_webview(&frame_name, true);
                 self.push_design_tool_to_webview();
+                self.flush_pending_canvas_select();
                 self.request_redraw();
             }
             BridgeMessage::Route { route } => {

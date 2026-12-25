@@ -9,9 +9,10 @@
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::{AppMode, DesignStatus, is_svelte_project_dir};
+use super::{AppMode, Breakpoint, DesignStatus, is_svelte_project_dir};
 use crate::app::App;
-use crate::app::canvas::{LiveComponent, LivePage, LiveState, LiveStatus};
+use crate::app::canvas::{LiveComponent, LivePage, LiveState, LiveStatus, LiveTarget};
+use meru_design::ElementRef;
 
 /// `scheme://host[:port]` of `url`.
 pub(crate) fn url_origin(url: &str) -> String {
@@ -34,6 +35,17 @@ fn idle_minutes_left(since: Instant, now: Instant, minutes: u64) -> u64 {
     let total = minutes.saturating_mul(60);
     let elapsed = now.saturating_duration_since(since).as_secs();
     total.saturating_sub(elapsed).div_ceil(60)
+}
+
+/// The Design view breakpoint for a live frame's width (sprint 006b, B5): the fixed widths, else
+/// Fit (Natural and custom widths).
+fn canvas_breakpoint(width: Option<u32>) -> Breakpoint {
+    match width {
+        Some(1280) => Breakpoint::Desktop,
+        Some(768) => Breakpoint::Tablet,
+        Some(390) => Breakpoint::Mobile,
+        _ => Breakpoint::Fit,
+    }
 }
 
 /// The footer light of a code window's design session (sprint 006a, B23a/B23b).
@@ -223,6 +235,111 @@ impl App {
         self.request_redraw();
     }
 
+    /// `live-select` (sprint 006b, B5): selects the element in Design view. The code window
+    /// switches to Design mode, shows the frame's target at the frame's width, and its inspector
+    /// shows the element. The code window does not come to the front.
+    pub(crate) fn canvas_select(&mut self, live: &LiveTarget, r#ref: &ElementRef) {
+        if !self.canvas_ref_in_project(&r#ref.file) {
+            eprintln!(
+                "meru: the canvas selected a file outside the Svelte project: {}",
+                r#ref.file
+            );
+            return;
+        }
+        self.set_app_mode(AppMode::Design);
+        self.set_design_breakpoint(canvas_breakpoint(live.width));
+        if live.page {
+            self.navigate_design_route(live.target.clone());
+        } else {
+            self.select_design_component(live.target.clone());
+        }
+        // Mirror BridgeMessage::Select: the target switch cleared the selection, so set it after.
+        self.design.selected_ref = Some(r#ref.clone());
+        self.design.harness_error = None;
+        self.design.last_edit_error = None;
+        self.sync_layer_selection();
+        self.request_design_inspect(&r#ref.file, r#ref.line, r#ref.col);
+        self.design.pending_canvas_select = Some(r#ref.clone());
+        self.relayout();
+        self.sync_design_webview();
+        self.flush_pending_canvas_select();
+        self.request_redraw();
+    }
+
+    /// `live-open` (sprint 006b, B8): opens the element's source at its line and brings the code
+    /// window to the front (as a double-click in Design view does).
+    pub(crate) fn canvas_open(&mut self, live: &LiveTarget, r#ref: &ElementRef) {
+        if !self.canvas_ref_in_project(&r#ref.file) {
+            return;
+        }
+        let _ = live;
+        self.design.selected_ref = Some(r#ref.clone());
+        self.jump_to_design_ref(r#ref);
+    }
+
+    /// `live-design` (sprint 006b, B12): opens the target in Design view without an element, and
+    /// brings the code window to the front.
+    pub(crate) fn canvas_design(&mut self, live: &LiveTarget) {
+        self.set_app_mode(AppMode::Design);
+        self.set_design_breakpoint(canvas_breakpoint(live.width));
+        if live.page {
+            self.navigate_design_route(live.target.clone());
+        } else {
+            self.select_design_component(live.target.clone());
+        }
+        self.relayout();
+        self.sync_design_webview();
+        self.request_redraw();
+    }
+
+    /// `live-open-file` (sprint 006b, B17): opens the target file in a code-window tab without
+    /// raising the window or taking the focus from the canvas.
+    pub(crate) fn canvas_open_file(&mut self, live: &LiveTarget) {
+        let file = if live.page {
+            (self.design.project.as_ref()).and_then(|project| {
+                (project.pages.iter())
+                    .find(|page| page.route == live.target)
+                    .and_then(|page| page.file.clone())
+            })
+        } else {
+            Some(live.target.clone())
+        };
+        let Some(file) = file else {
+            return;
+        };
+        let path = self.resolve_design_file_path(&file);
+        self.open_path(&path);
+    }
+
+    /// Sends the pending `canvas_select` once the Design view is ready for its target (B5).
+    pub(crate) fn flush_pending_canvas_select(&mut self) {
+        let Some(r) = self.design.pending_canvas_select.clone() else {
+            return;
+        };
+        let ready = matches!(self.design.status, DesignStatus::Live { .. })
+            && !self.design.bridge_frame.is_empty();
+        if !ready {
+            return;
+        }
+        self.design.pending_canvas_select = None;
+        self.push_design_select_and_reveal(&r);
+    }
+
+    /// Whether `file` is inside the Svelte project of the session (B9).
+    fn canvas_ref_in_project(&self, file: &str) -> bool {
+        let Some(root) = (self.design.project.as_ref()).map(|p| Path::new(&p.root)) else {
+            return false;
+        };
+        let abs = self.resolve_design_file_path(file);
+        match (
+            winc_config::files::canonicalize(root).ok(),
+            winc_config::files::canonicalize(&abs).ok(),
+        ) {
+            (Some(root), Some(abs)) => abs.starts_with(&root),
+            _ => abs.starts_with(root),
+        }
+    }
+
     /// `canvas.idleStopMinutes` with its default of 15 minutes; 0 means never.
     pub(crate) fn canvas_idle_minutes(&self) -> u64 {
         u64::from(self.config.canvas_idle_stop_minutes.unwrap_or(15))
@@ -328,6 +445,17 @@ mod tests {
     /// The real dev server of `rta-ui` runs once at a time: two `vite dev` of one folder share
     /// its `.svelte-kit` folder.
     static REAL_DAEMON: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// The fixed widths map to the three breakpoint presets, and anything else (Natural, a
+    /// custom width) is Fit (sprint 006b, B5).
+    #[test]
+    fn canvas_breakpoint_maps_the_fixed_widths() {
+        assert_eq!(canvas_breakpoint(Some(1280)), Breakpoint::Desktop);
+        assert_eq!(canvas_breakpoint(Some(768)), Breakpoint::Tablet);
+        assert_eq!(canvas_breakpoint(Some(390)), Breakpoint::Mobile);
+        assert_eq!(canvas_breakpoint(Some(500)), Breakpoint::Fit);
+        assert_eq!(canvas_breakpoint(None), Breakpoint::Fit);
+    }
 
     fn rta_ui() -> PathBuf {
         let root = PathBuf::from(RTA_UI);

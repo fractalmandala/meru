@@ -122,11 +122,19 @@ impl Winc {
             self.canvas.set_live(state);
             return;
         };
+        let raise = matches!(&request, LiveRequest::Open(..) | LiveRequest::Design(_));
+        if raise {
+            self.raise_code_window(key);
+        }
         if let Some(app) = self.by_key(key) {
             match request {
                 LiveRequest::Start(project) => app.canvas_live_start(project.as_deref()),
                 LiveRequest::Retry => app.canvas_live_retry(),
                 LiveRequest::Switch(project) => app.canvas_switch(&project),
+                LiveRequest::Select(live, r#ref) => app.canvas_select(&live, &r#ref),
+                LiveRequest::Open(live, r#ref) => app.canvas_open(&live, &r#ref),
+                LiveRequest::Design(live) => app.canvas_design(&live),
+                LiveRequest::OpenFile(live) => app.canvas_open_file(&live),
             }
         }
         self.sync_canvas_live();
