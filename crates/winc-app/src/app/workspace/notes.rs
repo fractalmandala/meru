@@ -841,6 +841,10 @@ fn collection_rows(spec: &Applicable, rows: &mut Vec<NotesRow>) {
                 rows.push(file_row(file, 2));
             }
         }
+    } else if spec.path.join(MARKER).is_file() {
+        // The marker itself always shows, so the folder stays editable even
+        // when its own markdown files are hidden.
+        rows.push(file_row(spec.path.join(MARKER), 2));
     }
     if spec.include.iter().any(|i| i == "*") {
         for child in subdirs(&spec.path) {
@@ -961,15 +965,22 @@ fn collect_md(dir: &Path, nested: bool, depth: u8, out: &mut Vec<PathBuf>) {
         let Some(name) = name.to_str() else {
             continue;
         };
-        if SKIP.contains(&name) || name.starts_with('.') {
+        if SKIP.contains(&name) {
             continue;
         }
-        if kind.is_file() && is_markdown(name) {
+        // YAML files show even when dot-named, so `.fdesign-md.yaml` itself is
+        // visible and editable in the tree. Other dot names stay hidden.
+        if kind.is_file() && (is_yaml(name) || (is_markdown(name) && !name.starts_with('.'))) {
             out.push(entry.path());
-        } else if nested && kind.is_dir() {
+        } else if nested && kind.is_dir() && !name.starts_with('.') {
             collect_md(&entry.path(), true, depth + 1, out);
         }
     }
+}
+
+fn is_yaml(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".yaml") || lower.ends_with(".yml")
 }
 
 fn is_markdown(name: &str) -> bool {
@@ -1023,6 +1034,9 @@ mod tests {
         let _ = fs::remove_dir_all(&home);
         let base = home.join("ars-docs/alldocs/00fdesign");
         write(&base.join("own.md"), "x");
+        write(&base.join("config.yaml"), "x");
+        write(&base.join(".hidden.yaml"), "x");
+        write(&base.join(".hidden.md"), "x");
         write(&base.join("kept/sub.md"), "x");
         write(&base.join("gone/sub.md"), "x");
         // The removed subfolder even has its own marker. It must stay hidden:
@@ -1045,6 +1059,10 @@ mod tests {
             })
             .collect();
         assert!(names.iter().any(|n| n == "own.md"), "{names:?}");
+        assert!(names.iter().any(|n| n == "config.yaml"), "{names:?}");
+        assert!(names.iter().any(|n| n == ".hidden.yaml"), "{names:?}");
+        assert!(names.iter().any(|n| n == ".fdesign-md.yaml"), "{names:?}");
+        assert!(!names.iter().any(|n| n == ".hidden.md"), "{names:?}");
         assert!(names.iter().any(|n| n == "sub.md"), "{names:?}");
         assert!(names.iter().any(|n| n == "kept"), "{names:?}");
         assert!(!names.iter().any(|n| n == "gone"), "{names:?}");
