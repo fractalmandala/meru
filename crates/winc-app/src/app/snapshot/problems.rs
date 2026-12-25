@@ -167,7 +167,10 @@ fn live_diagnostics_filter_before_cap_and_click_jumps_bf004() {
         assert_eq!(snap.scope_info, 1);
         // 1 FileHeader + 2 items = 3 rows.
         assert_eq!(snap.rows.len(), 3);
-        assert!(matches!(snap.rows[0], ProblemRow::FileHeader { count: 2, .. }));
+        assert!(matches!(
+            snap.rows[0],
+            ProblemRow::FileHeader { count: 2, .. }
+        ));
     }
 
     // Filter out Info, leaving only the Error on line 1 (1-based line 2) col 4.
@@ -337,7 +340,10 @@ fn status_bar_problems_toggle_lsp_menu_and_scroll_hit_bf003_bf006() {
     let list = app.tools.problems.list_rect;
     let probe = (list.x + 40.0, list.y + PROBLEMS_ROW_H * 0.5);
     app.on_mouse_move(probe.0, probe.1);
-    assert_eq!(app.tool_hit_at(probe.0, probe.1), Some(ToolHit::ProblemsRow(0)));
+    assert_eq!(
+        app.tool_hit_at(probe.0, probe.1),
+        Some(ToolHit::ProblemsRow(0))
+    );
     assert_eq!(app.pointer.hover, Hover::Tool(ToolHit::ProblemsRow(0)));
 
     app.on_wheel_event(
@@ -412,6 +418,87 @@ fn tool_dock_side_persists_and_cmd_c_copies_in_problems_panel() {
     assert_eq!(
         app.clipboard_text().as_deref(),
         Some("src/main.rs:1:2: unused var")
+    );
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn problems_context_menu_copies_message_and_file_paths() {
+    use crate::app::input::context_menu::MenuCommand;
+
+    let dir = search_folder("problems-context-copy");
+    let main_rs = dir.join("src/main.rs");
+    let mut app = app_with(&dir, false);
+    app.open_path(&main_rs);
+    for doc in &mut app.editor.documents {
+        if doc.path.as_deref() == Some(main_rs.as_path()) {
+            doc.set_plugin_diagnostics(
+                0x7777,
+                &[
+                    diag(1, 4, Severity::Error, "sample error"),
+                    diag(0, 1, Severity::Warning, "unused var"),
+                ],
+            );
+        }
+    }
+    app.plugin_diagnostics_changed();
+    app.show_tool_tab(ToolKind::Problems);
+    paint(&mut app);
+    app.set_clipboard(String::new(), false);
+
+    // Row 0 is the file header, row 1 the first diagnostic (see the BF-005 test above).
+    assert_eq!(app.tools.problems.row_count(), 3);
+    let list = app.tools.problems.list_rect;
+
+    // Right-click the diagnostic row: copy its line, all lines, and its file's paths.
+    right_click(&mut app, (list.x + 40.0, list.y + PROBLEMS_ROW_H * 1.5));
+    let commands: Vec<MenuCommand> = menu_commands(&app).into_iter().map(|(c, _)| c).collect();
+    assert_eq!(
+        commands,
+        [
+            MenuCommand::CopyProblemLine,
+            MenuCommand::CopyAllProblems,
+            MenuCommand::CopyFileName,
+            MenuCommand::CopyPath,
+            MenuCommand::CopyRelativePath,
+        ]
+    );
+    app.run_menu_command(MenuCommand::CopyProblemLine);
+    assert_eq!(
+        app.clipboard_text().as_deref(),
+        Some("src/main.rs:1:2: unused var")
+    );
+    right_click(&mut app, (list.x + 40.0, list.y + PROBLEMS_ROW_H * 1.5));
+    app.run_menu_command(MenuCommand::CopyAllProblems);
+    let all = app.clipboard_text().expect("all messages copied");
+    assert!(
+        all.contains("sample error") && all.contains("unused var"),
+        "{all}"
+    );
+    assert_eq!(all.lines().count(), 2, "{all}");
+
+    // Right-click the file header: file name, full path, relative path.
+    right_click(&mut app, (list.x + 40.0, list.y + PROBLEMS_ROW_H * 0.5));
+    let commands: Vec<MenuCommand> = menu_commands(&app).into_iter().map(|(c, _)| c).collect();
+    assert_eq!(
+        commands,
+        [
+            MenuCommand::CopyFileName,
+            MenuCommand::CopyPath,
+            MenuCommand::CopyRelativePath,
+        ]
+    );
+    app.run_menu_command(MenuCommand::CopyFileName);
+    assert_eq!(app.clipboard_text().as_deref(), Some("main.rs"));
+    right_click(&mut app, (list.x + 40.0, list.y + PROBLEMS_ROW_H * 0.5));
+    app.run_menu_command(MenuCommand::CopyRelativePath);
+    assert_eq!(app.clipboard_text().as_deref(), Some("src/main.rs"));
+    right_click(&mut app, (list.x + 40.0, list.y + PROBLEMS_ROW_H * 0.5));
+    app.run_menu_command(MenuCommand::CopyPath);
+    assert_eq!(
+        app.clipboard_text().as_deref(),
+        Some(main_rs.to_string_lossy().as_ref())
     );
 
     std::fs::remove_dir_all(&dir).unwrap();

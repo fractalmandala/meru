@@ -309,6 +309,31 @@ pub fn tree_menu(
     menu
 }
 
+/// 问题面板一条诊断的菜单：复制这一条、复制全部、复制它所属文件的名字与路径。
+pub fn problem_item_menu(inside: bool) -> Vec<MenuEntry> {
+    use MenuCommand::*;
+    use MenuEntry::{Item, Separator};
+    vec![
+        Item(CopyProblemLine, true),
+        Item(CopyAllProblems, true),
+        Separator,
+        Item(CopyFileName, true),
+        Item(CopyPath, true),
+        Item(CopyRelativePath, inside),
+    ]
+}
+
+/// 问题面板文件标题行的菜单：复制文件名、完整路径与相对路径。
+pub fn problem_file_menu(inside: bool) -> Vec<MenuEntry> {
+    use MenuCommand::*;
+    use MenuEntry::Item;
+    vec![
+        Item(CopyFileName, true),
+        Item(CopyPath, true),
+        Item(CopyRelativePath, inside),
+    ]
+}
+
 /// 返回提交视图中仓库标题行的菜单项，同文件树中目录的这几项：在文件管理器中显示、在终端中
 /// 打开、复制路径，以及 `relative`（仓库不是打开的目录本身，有相对路径）时的复制相对路径。
 pub fn repository_menu(relative: bool) -> Vec<MenuEntry> {

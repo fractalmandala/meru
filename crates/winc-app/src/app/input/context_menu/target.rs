@@ -21,6 +21,10 @@ pub enum MenuTarget {
     AuxTab(crate::app::AuxTab),
     /// 底部面板「搜索」结果列表中的一行。
     SearchDock(usize),
+    /// 问题面板中的一条诊断；下标按弹出菜单时的行列表解释。
+    ProblemItem(usize),
+    /// 问题面板中的文件标题行：该文件。
+    ProblemFile(PathBuf),
     /// 文件树下方大纲的标题行。
     OutlineHeader,
     /// 文件树中的一项，`None` 表示空白处，即根目录。

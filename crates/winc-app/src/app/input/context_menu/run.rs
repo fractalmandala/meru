@@ -92,6 +92,13 @@ impl App {
             }
             MenuTarget::SearchResult(path, m) => self.run_search_result_command(command, path, m),
             MenuTarget::SearchDock(index) => self.run_docked_search_command(command, index),
+            MenuTarget::ProblemItem(idx) => self.run_problem_item_command(command, idx),
+            MenuTarget::ProblemFile(path) => match command {
+                MenuCommand::CopyPath => self.copy_path(&path, false),
+                MenuCommand::CopyRelativePath => self.copy_path(&path, true),
+                MenuCommand::CopyFileName => self.copy_file_names(&[path]),
+                _ => {}
+            },
             // 分支、储藏的下标按弹出菜单时的列表解释：菜单打开期间状态刷新后，
             // 最新列表中相同下标的项可能是另一个分支。
             MenuTarget::RebaseAction(row) => self.run_rebase_action_command(row, command),

@@ -207,6 +207,10 @@ pub enum MenuCommand {
     CopyPath,
     CopyRelativePath,
     CopyFileName,
+    /// 复制这一条诊断（`文件:行:列: 消息`）。
+    CopyProblemLine,
+    /// 复制当前筛选下的全部诊断，一行一条。
+    CopyAllProblems,
     /// 将文件树中选中的文件复制为 Markdown 提示词。
     CopyAsPrompt,
     /// 编辑区：复制 `路径:行`。

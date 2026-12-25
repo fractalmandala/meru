@@ -8,6 +8,7 @@ use crate::app::preview::images::is_picture_file;
 #[cfg(target_os = "macos")]
 use super::prepare::Prepared;
 use super::*;
+use crate::app::tools::problems::ProblemRow;
 
 /// 子菜单 `items` 这一行用谁的图标：第一项打开整个目录组时用它的，其余子菜单没有图标。
 pub(super) fn submenu_lead(items: &[MenuEntry]) -> Option<MenuCommand> {
@@ -53,6 +54,12 @@ impl App {
             && self.overlays.form_dialog.is_none()
             && let Some(target) = self.recent_context_target(x, y)
         {
+            self.open_context_menu(target, (x, y));
+            return;
+        }
+        // The Problems panel is tool content, which the guard below blocks; its rows have
+        // their own menu, so ask it first (its hit test is empty everywhere else).
+        if let Some(target) = self.problems_context_target(x, y) {
             self.open_context_menu(target, (x, y));
             return;
         }
@@ -173,6 +180,8 @@ impl App {
             MenuTarget::DiffGutter(id)
         } else if let Some((id, right)) = self.diff_context_target(x, y) {
             MenuTarget::Diff(id, right)
+        } else if let Some(target) = self.problems_context_target(x, y) {
+            target
         } else if let Some(tab) = self.aux_tab_context_target(x, y) {
             MenuTarget::AuxTab(tab)
         } else if self.outline_header_context_target(x, y) {
@@ -1170,6 +1179,15 @@ impl App {
             MenuTarget::TagOps(index) => {
                 crate::app::git::branch::tag_ops(*index, self.git.branch.running.is_some())
             }
+            MenuTarget::ProblemItem(index) => {
+                let snapshot = self.tools.problems.snapshot();
+                let inside = snapshot.rows.get(*index).is_some_and(|row| match row {
+                    ProblemRow::Item(problem) => self.relative_path(&problem.path).is_some(),
+                    ProblemRow::FileHeader { path, .. } => self.relative_path(path).is_some(),
+                });
+                problem_item_menu(inside)
+            }
+            MenuTarget::ProblemFile(path) => problem_file_menu(self.relative_path(path).is_some()),
         };
 
         // 菜单所指的文件在远端主机上：不列出只能在本机执行的项。

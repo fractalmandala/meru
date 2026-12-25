@@ -1,6 +1,7 @@
 //! 右键点中的是什么：各区域按指针位置返回菜单的目标，需要时先选中点到的项。
 
 use super::*;
+use crate::app::tools::{ToolHit, problems::ProblemRow};
 
 impl App {
     /// 返回右键点击的最近列表条目。
@@ -247,6 +248,20 @@ impl App {
         !self.outline_docked()
             && crate::layout::hit(&self.hits.outline, x, y)
                 == Some(crate::app::OutlineTarget::Header)
+    }
+
+    /// 问题面板上的一行：诊断行给 `ProblemItem`，文件标题行给 `ProblemFile`（文件菜单）。
+    pub(super) fn problems_context_target(&mut self, x: f32, y: f32) -> Option<MenuTarget> {
+        if let Some(ToolHit::ProblemsRow(idx)) = self.tool_hit_at(x, y) {
+            self.refresh_problems();
+            let row = self.tools.problems.snapshot().rows.get(idx).cloned();
+            return match row {
+                Some(ProblemRow::Item(_)) => Some(MenuTarget::ProblemItem(idx)),
+                Some(ProblemRow::FileHeader { path, .. }) => Some(MenuTarget::ProblemFile(path)),
+                None => None,
+            };
+        }
+        None
     }
 
     pub(super) fn terminal_tab_context_target(&mut self, x: f32, y: f32) -> Option<u16> {

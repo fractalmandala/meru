@@ -3,11 +3,11 @@
 use std::cell::{Ref, RefCell};
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use cpui_render::Rect;
-use winit::keyboard::{Key, NamedKey};
 use winc_lsp::Severity;
+use winit::keyboard::{Key, NamedKey};
 
 use super::{ToolFocus, ToolHit};
 use crate::app::lsp::commands::{Problem, severity_rank};
@@ -469,6 +469,17 @@ impl App {
         }
     }
 
+    /// One diagnostic as one copyable line: `relative/path:line:col: message`.
+    pub(crate) fn problem_line(problem: &Problem, root: Option<&Path>) -> String {
+        let display = winc_editor::display_path(&problem.path, root);
+        format!(
+            "{display}:{}:{}: {}",
+            problem.position.line + 1,
+            problem.position.character + 1,
+            normalize_message(&problem.message)
+        )
+    }
+
     /// Copy the selected diagnostic (or file header path) to the clipboard without stealing focus (`BF-005`).
     pub(in crate::app) fn copy_selected_problem(&mut self) {
         self.refresh_problems();
@@ -478,20 +489,54 @@ impl App {
         let text = {
             let cache = self.tools.problems.cache.borrow();
             match cache.rows.get(idx) {
-                Some(ProblemRow::Item(problem)) => {
-                    let display = winc_editor::display_path(&problem.path, self.editor.root());
-                    format!(
-                        "{display}:{}:{}: {}",
-                        problem.position.line + 1,
-                        problem.position.character + 1,
-                        normalize_message(&problem.message)
-                    )
-                }
+                Some(ProblemRow::Item(problem)) => Self::problem_line(problem, self.editor.root()),
                 Some(ProblemRow::FileHeader { display, .. }) => display.clone(),
                 None => return,
             }
         };
         self.set_clipboard(text, false);
+    }
+
+    /// Runs a Problems-panel context-menu command on the diagnostic at row `idx` (copies only;
+    /// the row list is refreshed first, so `idx` is read against the rows now shown).
+    pub(in crate::app) fn run_problem_item_command(
+        &mut self,
+        command: crate::app::input::context_menu::MenuCommand,
+        idx: usize,
+    ) {
+        use crate::app::input::context_menu::MenuCommand;
+        self.refresh_problems();
+        let root = self.editor.root().map(PathBuf::from);
+        let (problem, all) = {
+            let cache = self.tools.problems.cache.borrow();
+            let problem = match cache.rows.get(idx) {
+                Some(ProblemRow::Item(problem)) => problem.clone(),
+                _ => return,
+            };
+            let all: Vec<String> = cache
+                .rows
+                .iter()
+                .filter_map(|row| match row {
+                    ProblemRow::Item(p) => Some(Self::problem_line(p, root.as_deref())),
+                    ProblemRow::FileHeader { .. } => None,
+                })
+                .collect();
+            (problem, all)
+        };
+        match command {
+            MenuCommand::CopyProblemLine => {
+                self.set_clipboard(Self::problem_line(&problem, root.as_deref()), false);
+            }
+            MenuCommand::CopyAllProblems => {
+                if !all.is_empty() {
+                    self.set_clipboard(all.join("\n"), false);
+                }
+            }
+            MenuCommand::CopyPath => self.copy_path(&problem.path, false),
+            MenuCommand::CopyRelativePath => self.copy_path(&problem.path, true),
+            MenuCommand::CopyFileName => self.copy_file_names(std::slice::from_ref(&problem.path)),
+            _ => {}
+        }
     }
 
     fn activate_problem_row(&mut self, idx: usize) {
