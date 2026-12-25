@@ -17,6 +17,107 @@ const FIELD_LABEL_H: f32 = 14.0;
 const FIELD_H: f32 = 24.0;
 const FIELD_GAP: f32 = 10.0;
 
+/// Byte index of character `idx` in `text` (clamped to the end).
+fn byte_of(text: &str, idx: usize) -> usize {
+    text.char_indices().nth(idx).map_or(text.len(), |(b, _)| b)
+}
+
+/// Draws one inspector field's text: the selection highlight and the caret while focused, with
+/// horizontal scroll that keeps the caret visible.
+fn draw_field_text(
+    ui: &mut CanvasUi,
+    look: &Look,
+    frame: &mut Frame<'_>,
+    field: InspectorField,
+    input: &Rect,
+    value: &str,
+) {
+    let font = Font::ui(12.0);
+    let inner_w = (input.w - 12.0).max(0.0);
+    let focused = ui.focused_field == Some(field);
+    let caret = if focused {
+        ui.caret.min(value.chars().count())
+    } else {
+        0
+    };
+    // Prefix widths per character index: widths[i] is the width of the first i characters.
+    let mut widths: Vec<f32> = vec![0.0];
+    for c in value.chars() {
+        let w = frame.measure(font, &c.to_string());
+        widths.push(widths.last().copied().unwrap_or(0.0) + w);
+    }
+    let width_of = |idx: usize| widths.get(idx).copied().unwrap_or(0.0);
+    let mut scroll = if focused {
+        ui.field_scroll.get(&field).copied().unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    if focused {
+        let caret_w = width_of(caret);
+        if caret_w < scroll {
+            scroll = caret_w;
+        } else if caret_w > scroll + inner_w {
+            scroll = caret_w - inner_w;
+        }
+        ui.field_scroll.insert(field, scroll);
+    }
+    // First visible character: the first whose end lies past the scroll offset.
+    let mut start = value.chars().count();
+    for i in 0..value.chars().count() {
+        if width_of(i + 1) > scroll {
+            start = i;
+            break;
+        }
+    }
+    let text_x = input.x + 6.0;
+    let width_to = |idx: usize| {
+        if idx <= start {
+            0.0
+        } else {
+            width_of(idx) - width_of(start)
+        }
+    };
+    let selection = if focused { ui.selection_range() } else { None };
+    if let Some((lo, hi)) = selection {
+        let x0 = text_x + width_to(lo) - scroll;
+        let x1 = text_x + width_to(hi) - scroll;
+        let sel = Rect::new(
+            x0.max(input.x),
+            input.y + 2.0,
+            (x1 - x0).max(1.0),
+            FIELD_H - 4.0,
+        );
+        frame.rect_clipped(sel, 2.0, look.accent, *input);
+    }
+    let visible = &value[byte_of(value, start)..];
+    frame.text(
+        font,
+        (text_x - scroll, input.y + 16.0),
+        visible,
+        look.text,
+        *input,
+    );
+    if let Some((lo, hi)) = selection {
+        let sel_text = &value[byte_of(value, lo)..byte_of(value, hi)];
+        frame.text(
+            font,
+            (text_x + width_to(lo) - scroll, input.y + 16.0),
+            sel_text,
+            Color::hex(0xffffff),
+            *input,
+        );
+    }
+    if focused {
+        let caret_x = text_x + width_to(caret) - scroll;
+        frame.rect_clipped(
+            Rect::new(caret_x, input.y + 4.0, 1.5, FIELD_H - 8.0),
+            0.0,
+            look.text,
+            *input,
+        );
+    }
+}
+
 /// A CSS colour as a CPUI colour.
 fn col(c: Rgba) -> Color {
     Color {
@@ -322,13 +423,7 @@ fn draw_inspector(ui: &mut CanvasUi, look: &Look, frame: &mut Frame<'_>, panel: 
             panel,
         );
         let value = ui.drafts.get(&field).cloned().unwrap_or_default();
-        frame.text(
-            Font::ui(12.0),
-            (input.x + 6.0, input.y + 16.0),
-            &value,
-            look.text,
-            input,
-        );
+        draw_field_text(ui, look, frame, field, &input, &value);
         ui.field_rects.push((field, input));
         y += FIELD_LABEL_H + FIELD_H + FIELD_GAP;
     }

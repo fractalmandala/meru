@@ -1132,6 +1132,29 @@ impl Canvas {
             Key::Named(NamedKey::Escape) if pressed => {
                 self.native_ui.key(CanvasKey::Escape);
             }
+            Key::Named(NamedKey::ArrowLeft) if pressed => {
+                let extend = self.mods.contains(ModifiersState::SHIFT);
+                self.native_ui.key(CanvasKey::Left(extend));
+            }
+            Key::Named(NamedKey::ArrowRight) if pressed => {
+                let extend = self.mods.contains(ModifiersState::SHIFT);
+                self.native_ui.key(CanvasKey::Right(extend));
+            }
+            Key::Named(NamedKey::Home) if pressed => {
+                let extend = self.mods.contains(ModifiersState::SHIFT);
+                self.native_ui.key(CanvasKey::Home(extend));
+            }
+            Key::Named(NamedKey::End) if pressed => {
+                let extend = self.mods.contains(ModifiersState::SHIFT);
+                self.native_ui.key(CanvasKey::End(extend));
+            }
+            Key::Named(NamedKey::Delete) if pressed => {
+                self.native_ui.key(CanvasKey::Delete);
+            }
+            Key::Named(NamedKey::Tab) if pressed => {
+                let backward = self.mods.contains(ModifiersState::SHIFT);
+                self.native_ui.key(CanvasKey::Tab(backward));
+            }
             Key::Character(text) if pressed => {
                 if command {
                     let shift = self.mods.contains(ModifiersState::SHIFT);
@@ -1150,6 +1173,9 @@ impl Canvas {
                         }
                         "0" => {
                             self.native_ui.key(CanvasKey::Char('0'));
+                        }
+                        "a" if self.native_ui.focused_field.is_some() => {
+                            self.native_ui.key(CanvasKey::SelectAll);
                         }
                         _ => {}
                     }

@@ -63,8 +63,22 @@ pub(crate) enum CanvasKey {
     Enter,
     /// Leave the focused field without applying.
     Escape,
-    /// Delete one character in the focused field.
+    /// Delete one character before the caret (or the selection) in the focused field.
     Backspace,
+    /// Delete one character at the caret (or the selection) in the focused field.
+    Delete,
+    /// Move the caret one character left; `true` extends the selection.
+    Left(bool),
+    /// Move the caret one character right; `true` extends the selection.
+    Right(bool),
+    /// Move the caret to the start of the focused field; `true` extends the selection.
+    Home(bool),
+    /// Move the caret to the end of the focused field; `true` extends the selection.
+    End(bool),
+    /// Select all text of the focused field.
+    SelectAll,
+    /// Move focus to the next field (`true`: the previous one), applying the current field.
+    Tab(bool),
     /// Undo the last Canvas edit.
     Undo,
     /// Redo an undone Canvas edit.
@@ -214,6 +228,14 @@ pub(crate) struct CanvasUi {
     pub text_target: Option<NodeId>,
     /// The inspector field with keyboard focus.
     pub focused_field: Option<InspectorField>,
+    /// The caret of the focused field, as a character index into its draft.
+    pub caret: usize,
+    /// The selection anchor (character index) of the focused field, when text is selected.
+    pub sel_anchor: Option<usize>,
+    /// Horizontal scroll of each field's text, in points, so the caret stays visible.
+    pub field_scroll: BTreeMap<InspectorField, f32>,
+    /// A mouse drag inside the focused field is extending its selection.
+    pub field_dragging: bool,
     /// Screen rects of the inspector fields, filled by the view each draw.
     pub field_rects: Vec<(InspectorField, Rect)>,
     /// The Retry button's screen rect, when an error is shown.
@@ -261,6 +283,10 @@ impl CanvasUi {
             drafts: BTreeMap::new(),
             text_target: None,
             focused_field: None,
+            caret: 0,
+            sel_anchor: None,
+            field_scroll: BTreeMap::new(),
+            field_dragging: false,
             field_rects: Vec::new(),
             retry_rect: None,
             export_rect: None,
@@ -454,7 +480,62 @@ impl CanvasUi {
     pub(crate) fn select(&mut self, node: Option<NodeId>) {
         self.selected = node;
         self.focused_field = None;
+        self.caret = 0;
+        self.sel_anchor = None;
+        self.field_dragging = false;
         self.sync_drafts();
+    }
+
+    /// The inspector fields in Tab order: Name, X, Y, W, H, and Text when the selection has text.
+    fn field_order(&self) -> Vec<InspectorField> {
+        let mut fields = vec![
+            InspectorField::Name,
+            InspectorField::X,
+            InspectorField::Y,
+            InspectorField::W,
+            InspectorField::H,
+        ];
+        if self.text_target.is_some() {
+            fields.push(InspectorField::Text);
+        }
+        fields
+    }
+
+    /// Focuses `field` with the caret at the end of its draft and nothing selected.
+    fn focus_field_end(&mut self, field: InspectorField) {
+        self.focused_field = Some(field);
+        self.caret = self.drafts.get(&field).map_or(0, |d| d.chars().count());
+        self.sel_anchor = None;
+    }
+
+    /// The selected character range of the focused field, when text is selected.
+    pub(crate) fn selection_range(&self) -> Option<(usize, usize)> {
+        let anchor = self.sel_anchor?;
+        let (lo, hi) = if anchor <= self.caret {
+            (anchor, self.caret)
+        } else {
+            (self.caret, anchor)
+        };
+        (lo < hi).then_some((lo, hi))
+    }
+
+    /// The caret character index for a pointer x inside a field rect, measured with the UI font.
+    fn caret_at_x(&self, field: InspectorField, rect: Rect, x: f32) -> usize {
+        let draft = self.drafts.get(&field).cloned().unwrap_or_default();
+        let scroll = self.field_scroll.get(&field).copied().unwrap_or(0.0);
+        let target = (x - (rect.x + 6.0) + scroll).max(0.0);
+        let Ok(fonts) = FontSystem::new(&FontSet::default()) else {
+            return draft.chars().count();
+        };
+        let mut width = 0.0f32;
+        for (i, c) in draft.chars().enumerate() {
+            let next = width + fonts.measure(Font::ui(12.0), &c.to_string());
+            if target < (width + next) / 2.0 {
+                return i;
+            }
+            width = next;
+        }
+        draft.chars().count()
     }
 
     /// The name the inspector shows for the selection: `data-name`, else the tag.
@@ -745,7 +826,11 @@ impl CanvasUi {
         }
         for (field, rect) in &self.field_rects {
             if rect.contains(x, y) {
+                let caret = self.caret_at_x(*field, *rect, x);
                 self.focused_field = Some(*field);
+                self.caret = caret;
+                self.sel_anchor = Some(caret);
+                self.field_dragging = true;
                 return true;
             }
         }
@@ -813,6 +898,14 @@ impl CanvasUi {
 
     /// A pointer move at screen (`x`, `y`); pans the camera or previews a move/resize.
     pub(crate) fn drag_to(&mut self, x: f32, y: f32) -> bool {
+        if self.field_dragging
+            && let Some(field) = self.focused_field
+            && let Some((_, rect)) = self.field_rects.iter().find(|(f, _)| *f == field)
+        {
+            let rect = *rect;
+            self.caret = self.caret_at_x(field, rect, x);
+            return true;
+        }
         let origin = (self.canvas_rect.x, self.canvas_rect.y);
         match &self.drag {
             Some(Drag::Pan { start, pan0 }) => {
@@ -848,6 +941,10 @@ impl CanvasUi {
 
     /// A pointer release: commits a move/resize as one transaction.
     pub(crate) fn release(&mut self) -> bool {
+        if self.field_dragging {
+            self.field_dragging = false;
+            return true;
+        }
         let Some(drag) = self.drag.take() else {
             return false;
         };
@@ -915,32 +1012,141 @@ impl CanvasUi {
         true
     }
 
+    /// A key press inside the focused inspector field: typing at the caret, arrows and
+    /// Home/End move it (Shift extends the selection), ⌘A selects all, Tab applies the field
+    /// and moves focus, Enter applies and leaves, Escape leaves without applying.
+    fn key_in_field(&mut self, field: InspectorField, key: CanvasKey) -> bool {
+        fn byte_of(text: &str, idx: usize) -> usize {
+            text.char_indices().nth(idx).map_or(text.len(), |(b, _)| b)
+        }
+        let len = self.drafts.get(&field).map_or(0, |d| d.chars().count());
+        self.caret = self.caret.min(len);
+        if let Some(anchor) = self.sel_anchor {
+            self.sel_anchor = Some(anchor.min(len));
+        }
+        match key {
+            CanvasKey::Char(c) if c != '\n' && c != '\r' => {
+                let range = self.selection_range();
+                let draft = self.drafts.entry(field).or_default();
+                if let Some((lo, hi)) = range {
+                    let (b0, b1) = (byte_of(draft, lo), byte_of(draft, hi));
+                    draft.replace_range(b0..b1, "");
+                    self.caret = lo;
+                }
+                let at = byte_of(draft, self.caret);
+                draft.insert(at, c);
+                self.caret += 1;
+                self.sel_anchor = None;
+            }
+            CanvasKey::Backspace => {
+                let range = self.selection_range();
+                let draft = self.drafts.entry(field).or_default();
+                if let Some((lo, hi)) = range {
+                    let (b0, b1) = (byte_of(draft, lo), byte_of(draft, hi));
+                    draft.replace_range(b0..b1, "");
+                    self.caret = lo;
+                } else if self.caret > 0 {
+                    let (b0, b1) = (byte_of(draft, self.caret - 1), byte_of(draft, self.caret));
+                    draft.replace_range(b0..b1, "");
+                    self.caret -= 1;
+                }
+                self.sel_anchor = None;
+            }
+            CanvasKey::Delete => {
+                let range = self.selection_range();
+                let draft = self.drafts.entry(field).or_default();
+                if let Some((lo, hi)) = range {
+                    let (b0, b1) = (byte_of(draft, lo), byte_of(draft, hi));
+                    draft.replace_range(b0..b1, "");
+                    self.caret = lo;
+                } else if self.caret < len {
+                    let (b0, b1) = (byte_of(draft, self.caret), byte_of(draft, self.caret + 1));
+                    draft.replace_range(b0..b1, "");
+                }
+                self.sel_anchor = None;
+            }
+            CanvasKey::Left(extend) => {
+                if extend {
+                    if self.sel_anchor.is_none() {
+                        self.sel_anchor = Some(self.caret);
+                    }
+                    self.caret = self.caret.saturating_sub(1);
+                } else if let Some((lo, _)) = self.selection_range() {
+                    self.caret = lo;
+                    self.sel_anchor = None;
+                } else {
+                    self.caret = self.caret.saturating_sub(1);
+                    self.sel_anchor = None;
+                }
+            }
+            CanvasKey::Right(extend) => {
+                if extend {
+                    if self.sel_anchor.is_none() {
+                        self.sel_anchor = Some(self.caret);
+                    }
+                    self.caret = (self.caret + 1).min(len);
+                } else if let Some((_, hi)) = self.selection_range() {
+                    self.caret = hi;
+                    self.sel_anchor = None;
+                } else {
+                    self.caret = (self.caret + 1).min(len);
+                    self.sel_anchor = None;
+                }
+            }
+            CanvasKey::Home(extend) => {
+                if extend && self.sel_anchor.is_none() {
+                    self.sel_anchor = Some(self.caret);
+                }
+                self.caret = 0;
+                if !extend {
+                    self.sel_anchor = None;
+                }
+            }
+            CanvasKey::End(extend) => {
+                if extend && self.sel_anchor.is_none() {
+                    self.sel_anchor = Some(self.caret);
+                }
+                self.caret = len;
+                if !extend {
+                    self.sel_anchor = None;
+                }
+            }
+            CanvasKey::SelectAll => {
+                self.sel_anchor = Some(0);
+                self.caret = len;
+            }
+            CanvasKey::Tab(backward) => {
+                let value = self.drafts.get(&field).cloned().unwrap_or_default();
+                let _ = self.apply_field(field, &value);
+                let order = self.field_order();
+                let at = order.iter().position(|f| *f == field).unwrap_or(0);
+                let next = if backward {
+                    order[(at + order.len() - 1) % order.len()]
+                } else {
+                    order[(at + 1) % order.len()]
+                };
+                self.focus_field_end(next);
+            }
+            CanvasKey::Enter => {
+                let value = self.drafts.get(&field).cloned().unwrap_or_default();
+                self.focused_field = None;
+                self.sel_anchor = None;
+                let _ = self.apply_field(field, &value);
+            }
+            CanvasKey::Escape => {
+                self.focused_field = None;
+                self.sel_anchor = None;
+                self.sync_drafts();
+            }
+            _ => {}
+        }
+        true
+    }
+
     /// A key press. Returns true when the window should redraw.
     pub(crate) fn key(&mut self, key: CanvasKey) -> bool {
         if let Some(field) = self.focused_field {
-            let draft = self.drafts.entry(field).or_default();
-            match key {
-                CanvasKey::Char(c) if c != '\n' && c != '\r' => {
-                    draft.push(c);
-                    return true;
-                }
-                CanvasKey::Backspace => {
-                    draft.pop();
-                    return true;
-                }
-                CanvasKey::Enter => {
-                    let value = draft.clone();
-                    self.focused_field = None;
-                    let _ = self.apply_field(field, &value);
-                    return true;
-                }
-                CanvasKey::Escape => {
-                    self.focused_field = None;
-                    self.sync_drafts();
-                    return true;
-                }
-                _ => return true,
-            }
+            return self.key_in_field(field, key);
         }
         match key {
             CanvasKey::Char('+') | CanvasKey::Char('=') => {
@@ -1169,6 +1375,66 @@ mod tests {
         assert_eq!(doc.node_count(), before + 1);
         assert!(ui.selected.is_some(), "the new frame is selected");
         assert!(ui.node_rect(ui.selected.as_deref().unwrap_or("")).is_some());
+    }
+
+    /// The focused field has a caret: typing inserts there, arrows/Home/End move it, Shift
+    /// extends the selection, ⌘A selects all, and Tab applies and moves focus (owner live
+    /// check: no visible cursor, no selection, no Tab movement).
+    #[test]
+    fn inspector_field_caret_selection_and_tab() {
+        let mut ui = ui_with_sample();
+        ui.select(Some("card".into()));
+        ui.focus_field_end(InspectorField::Name);
+        assert_eq!(ui.focused_field, Some(InspectorField::Name));
+        assert_eq!(ui.caret, 4, "caret at the end of Card");
+        ui.key(CanvasKey::Char('!'));
+        assert_eq!(
+            ui.drafts.get(&InspectorField::Name).map(String::as_str),
+            Some("Card!")
+        );
+        ui.key(CanvasKey::Left(false));
+        ui.key(CanvasKey::Char('x'));
+        assert_eq!(
+            ui.drafts.get(&InspectorField::Name).map(String::as_str),
+            Some("Cardx!")
+        );
+        assert_eq!(ui.caret, 5);
+        // Shift+Right selects the last character; typing replaces it.
+        ui.key(CanvasKey::Right(true));
+        assert_eq!(ui.selection_range(), Some((5, 6)));
+        ui.key(CanvasKey::Char('?'));
+        assert_eq!(
+            ui.drafts.get(&InspectorField::Name).map(String::as_str),
+            Some("Cardx?")
+        );
+        // ⌘A selects all; typing replaces everything.
+        ui.key(CanvasKey::SelectAll);
+        assert_eq!(ui.selection_range(), Some((0, 6)));
+        ui.key(CanvasKey::Char('Z'));
+        assert_eq!(
+            ui.drafts.get(&InspectorField::Name).map(String::as_str),
+            Some("Z")
+        );
+        // Home/End and Delete.
+        ui.key(CanvasKey::Char('a'));
+        ui.key(CanvasKey::Home(false));
+        assert_eq!(ui.caret, 0);
+        ui.key(CanvasKey::Delete);
+        assert_eq!(
+            ui.drafts.get(&InspectorField::Name).map(String::as_str),
+            Some("a")
+        );
+        ui.key(CanvasKey::End(false));
+        assert_eq!(ui.caret, 1);
+        // Tab applies Name and focuses X; Shift+Tab goes back.
+        ui.key(CanvasKey::Tab(false));
+        assert_eq!(ui.focused_field, Some(InspectorField::X), "Tab moves to X");
+        ui.key(CanvasKey::Tab(true));
+        assert_eq!(
+            ui.focused_field,
+            Some(InspectorField::Name),
+            "Shift+Tab moves back"
+        );
     }
 
     #[test]
