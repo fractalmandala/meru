@@ -3,7 +3,7 @@ title: Design backlog
 type: program
 status: in-progress
 created: 2026-12-23
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Design backlog
@@ -14,10 +14,10 @@ The items are in order of priority. Each item must fit in one sprint. If an item
 
 | ID | Item | Reason | Size |
 | --- | --- | --- | --- |
-| X-02 | One agent in both windows, through files: Meru keeps the frames of a Doop canvas as HTML files in the project and syncs them both ways (live), writes a frame screenshot to a file on request, and the Doop window gets a chat panel that is the same pi session as Meru's Agent tab. No MCP. | The user decided (2026-12-24): frames as files, plus a chat panel in the Doop window on the same session. | L |
+| X-06 | Meru Canvas on Sheet (`apps/sheet`, own git): Meru starts and manages the native Sheet process, one design per project, data under Meru's folder, the same agent through Sheet's loopback MCP, and a Svelte 5 export into the project as editable code. Spike first; then decide sibling process vs CPUI port of the sheet crates. | The owner pivoted from Doop to Sheet on 2026-12-25. | L |
 | X-03 | Live frames of the Svelte app on the canvas. A new kind of canvas frame shows one route or one component of the project's running Svelte app, from the same `vite dev` server and design engine that Design view uses. Many live frames sit side by side on one board: pages, components, and breakpoints. Selection and edits go through Meru's design engine into the `.svelte` source, so the code stays the source of truth. Doop's own HTML editing stays off for live frames, because a reload would lose those edits. Doop's static frames stay for sketches. Design view stays as the focused view of one page. Needs: a link between each live frame and Meru (selection, layers, inspector values), and an inspector for the canvas window or a link to the one of the code window. Sprint 005 allows content from loopback addresses on the canvas, and the dev server runs there. | The user decided (2026-12-24): what Design view shows for a Svelte project opens on the canvas, as live frames. | L | Split into sprint 006a (live frames show the app) and sprint 006b (select and edit through Meru) on 2026-12-25.
 | X-05 | Code to design and design to code for Rust GPUI apps on the canvas. A GPUI app has no live web page, so it needs its own approach. | Split from X-03 (2026-12-24). | L |
-| X-04 | `cargo xtask dmg` packs the built personal Doop into `Meru.app/Contents/Resources/doop`, so one install has both. | Follows from X-01 (one unit). | M |
+| X-04 | `cargo xtask dmg` packs the canvas into `Meru.app/Contents/Resources/` (Sheet after the pivot; Doop before it), so one install has both. | Follows from one unit. | M |
 | C-02 | Design context for the agent. The chat agent can read the Design selection: the selected element, its source file and line, its styles and props, and a screenshot of the preview. It can also apply changes through the Design edits. Example: the user selects a button and writes "make this larger". Reference: Lane `ext/core/src/builtin_mcp.rs` (`get_context`, `get_design_spec`, `get_design_screenshot`, `apply_changes`). | This joins Design mode and the chat into one code to design to code loop. | M |
 | C-03 | Checkpoints for agent turns. Before the agent changes files, Meru saves a copy of each file. The user can undo all changes of one agent turn. Reference: Lane `ext/core/src/checkpoints.rs`. | The chat runs in "Full access" by default, so the user needs a safe way back. | M |
 | C-04 | Skill attachments. In the message box, `$` opens a filtered list of the `SKILL.md` files in the project and in the personal skill folders (`~/.agents/skills`, `~/.fdesign/skills`, and others). The selected skill goes with the message. Reference: Lane `components/ChatSkillPicker.tsx` and `ext/core/src/skills.rs`. | The user keeps many skills and wants to use them from the chat. | S |
