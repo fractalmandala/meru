@@ -766,6 +766,9 @@ pub(crate) struct Canvas {
     native_window: Option<NativeCanvasWindow>,
     /// A design link created by the native load, for `winc` to persist in state.
     pending_link: Option<(PathBuf, String)>,
+    /// An Export Svelte press from the native UI (B15, B16), for `winc` to run
+    /// in the project's code window: it writes the file and opens it there.
+    pending_export: Option<crate::app::canvas_ui::CanvasExportPress>,
     /// The last cursor position in the window (logical pixels).
     cursor: (f32, f32),
     /// The last modifier state reported by winit.
@@ -801,6 +804,7 @@ impl Canvas {
             #[cfg(target_os = "macos")]
             native_window: None,
             pending_link: None,
+            pending_export: None,
             cursor: (0.0, 0.0),
             mods: winit::keyboard::ModifiersState::empty(),
         }
@@ -999,6 +1003,14 @@ impl Canvas {
     /// The design link created by the last native load, if any (persisted by `winc`).
     pub(crate) fn take_pending_link(&mut self) -> Option<(PathBuf, String)> {
         self.pending_link.take()
+    }
+
+    /// The Export Svelte press from the last native press, if any (run by `winc`
+    /// in the project's code window, B15, B16).
+    pub(crate) fn take_pending_export(
+        &mut self,
+    ) -> Option<crate::app::canvas_ui::CanvasExportPress> {
+        self.pending_export.take()
     }
 
     /// Makes the native window; `false` when it cannot be made.
@@ -1630,6 +1642,11 @@ impl Canvas {
                                 if self.native_ui.take_retry() {
                                     self.load_native_design();
                                 }
+                                // An Export Svelte press waits for `winc` to
+                                // run it in the project's code window (B15, B16).
+                                if let Some(press) = self.native_ui.take_export() {
+                                    self.pending_export = Some(press);
+                                }
                             }
                             ElementState::Released => {
                                 self.native_ui.release();
@@ -1783,6 +1800,15 @@ impl Canvas {
     /// Test only: the native UI state.
     pub(crate) fn native_ui_for_test(&mut self) -> &mut crate::app::canvas_ui::CanvasUi {
         &mut self.native_ui
+    }
+
+    /// Test only: an Export Svelte press waits, as if the button was pressed
+    /// for `root` (`None`: the whole design) named `frame_name`.
+    pub(crate) fn export_pressed_for_test(&mut self, root: Option<String>, frame_name: &str) {
+        self.pending_export = Some(crate::app::canvas_ui::CanvasExportPress {
+            root,
+            frame_name: frame_name.to_owned(),
+        });
     }
 
     /// Test only: loads a project's design into the native UI (no window),
@@ -2205,7 +2231,10 @@ mod tests {
         }
         // live-open carries the same fields.
         let open = page.replace("live-select", "live-open");
-        assert!(matches!(parse_message(&open), Some(PageMessage::LiveOpen(..))));
+        assert!(matches!(
+            parse_message(&open),
+            Some(PageMessage::LiveOpen(..))
+        ));
         // live-design and live-open-file carry only the target.
         let design = r#"{"type":"live-design","live":{"project":".","kind":"component","target":"src/lib/Button.svelte","width":"natural"}}"#;
         assert_eq!(
@@ -2225,7 +2254,9 @@ mod tests {
         // A malformed live object or a missing ref is nothing.
         assert_eq!(parse_message(r#"{"type":"live-select"}"#), None);
         assert_eq!(
-            parse_message(r#"{"type":"live-select","live":{"project":".","kind":"page","target":"/"}}"#),
+            parse_message(
+                r#"{"type":"live-select","live":{"project":".","kind":"page","target":"/"}}"#
+            ),
             None
         );
         assert_eq!(parse_message(r#"{"type":"live-design"}"#), None);

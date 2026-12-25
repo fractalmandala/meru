@@ -258,6 +258,7 @@ impl App {
             remote: Default::default(),
             tools: tools::ToolsState::default(),
             design: design::DesignState::new(proxy.clone()),
+            canvas_db_override: None,
             trash: crate::system::move_to_trash,
             closing: Default::default(),
             ask_on_quit: Arc::new(AtomicBool::new(false)),

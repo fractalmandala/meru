@@ -318,3 +318,189 @@ fn native_canvas_creates_links_and_reuses_one_design_per_project() {
     );
     assert!(ui.retry_rect.is_none() || ui.document.is_none());
 }
+
+/// Seeds the sample design nodes into `design` through the real service, the
+/// way the window's first edit would (parents before children).
+fn seed_sample_design(service: &meru_canvas_db::service::CanvasService, design: &str) {
+    use meru_canvas_model::Node;
+    use meru_canvas_model::Transaction;
+    use meru_canvas_model::ops::Operation;
+
+    let doc = crate::app::canvas_ui::sample_document();
+    fn depth(doc: &meru_canvas_model::Document, node: &Node) -> usize {
+        let mut d = 0;
+        let mut cur = node.parent_id().map(str::to_owned);
+        while let Some(id) = cur {
+            d += 1;
+            cur = doc
+                .nodes
+                .get(&id)
+                .and_then(|n| n.parent_id().map(str::to_owned));
+        }
+        d
+    }
+    let mut nodes: Vec<Node> = doc.nodes.values().cloned().collect();
+    nodes.sort_by_key(|n| depth(&doc, n));
+    let ops = nodes
+        .into_iter()
+        .map(|node| Operation::NodeInsert { node })
+        .collect();
+    service
+        .apply(design, &Transaction::new("Seed sample", ops))
+        .expect("seed");
+}
+
+/// A real design for `project` in a temp database, linked the way the Canvas
+/// window links it. No mocks: the real service, the real link map.
+fn sample_design_for(
+    dir: &std::path::Path,
+    project: &Path,
+) -> (PathBuf, std::collections::BTreeMap<PathBuf, String>) {
+    use meru_canvas_db::service::CanvasService;
+
+    let db = dir.join("canvas").join("canvas.db");
+    let service = CanvasService::open(&db).expect("service");
+    let mut links = std::collections::BTreeMap::new();
+    let summary = service
+        .open_or_create_for_project(project, &mut links)
+        .expect("design");
+    seed_sample_design(&service, &summary.id);
+    (db, links)
+}
+
+/// Sprint 007 (B15, B16): the Export Svelte button is drawn and hit-tested
+/// like the other inspector fields. A press on it reports the selected frame
+/// (its node id and inspector name); a press elsewhere does not; without a
+/// selection the button is not there at all.
+#[test]
+fn export_svelte_button_press_reports_the_selected_frame() {
+    use crate::app::canvas_ui::{CanvasUi, sample_document};
+
+    let look = blank_app(false).canvas_look();
+    let mut ui = CanvasUi::new();
+    ui.load_document(sample_document());
+    ui.select(Some("card".to_owned()));
+    let mut renderer =
+        cpui_render::Renderer::offscreen(1000.0, 640.0, 1.0, look.bg).expect("renderer");
+    renderer.draw(|frame| crate::view::canvas::draw(&mut ui, &look, frame, (1000.0, 640.0)));
+    let button = ui.export_rect.expect("the button is drawn for a selection");
+    let (bx, by) = (button.x + button.w / 2.0, button.y + button.h / 2.0);
+    ui.press(bx, by);
+    let press = ui.take_export().expect("the press waits for the window");
+    assert_eq!(press.root.as_deref(), Some("card"));
+    assert_eq!(press.frame_name, "Card");
+    assert!(ui.take_export().is_none(), "one press is taken once");
+
+    // A press on the canvas surface selects, it does not export.
+    ui.press(60.0, 80.0);
+    assert!(ui.take_export().is_none());
+
+    // Without a selection the button is not drawn and cannot be pressed.
+    ui.select(None);
+    renderer.draw(|frame| crate::view::canvas::draw(&mut ui, &look, frame, (1000.0, 640.0)));
+    assert!(ui.export_rect.is_none(), "no button without a selection");
+    ui.press(bx, by);
+    assert!(ui.take_export().is_none());
+}
+
+/// Sprint 007 (B15, B16): `canvas_export_open` writes the frame as a Svelte
+/// file whose header reads "exported from Meru Canvas", and the file is then
+/// the window's open tab. A project without a design is an error that says to
+/// open the Canvas first, and writes nothing.
+#[test]
+fn canvas_export_open_writes_svelte_and_opens_it_as_a_tab() {
+    let dir = tempfile::tempdir().expect("temp");
+    let project = dir.path().join("app");
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::write(project.join("src/main.rs"), "fn main() {}\n").unwrap();
+    let mut app = app_with(&project.join("src/main.rs"), false);
+    let root = app.editor.root().expect("project open").to_path_buf();
+    let (db, links) = sample_design_for(dir.path(), &root);
+    app.state.canvas_design_by_project = links;
+    app.canvas_db_override = Some(db.clone());
+
+    let out = root.join("src").join("Card.svelte");
+    let written = app
+        .canvas_export_open(Some("card".to_owned()), out.clone())
+        .expect("export");
+    assert_eq!(written, out);
+    let source = std::fs::read_to_string(&out).expect("the file was written");
+    assert!(
+        source.contains("exported from Meru Canvas"),
+        "the header reads exported from Meru Canvas:\n{source}"
+    );
+    assert!(
+        app.editor
+            .active()
+            .is_some_and(|doc| doc.path.as_deref() == Some(out.as_path())),
+        "the exported file is the open tab: {:?}",
+        app.editor.active().and_then(|d| d.path.clone())
+    );
+
+    // A project without a linked design is refused, with the reason, and
+    // writes nothing (B15: never create here).
+    let other = dir.path().join("other");
+    std::fs::create_dir_all(other.join("src")).unwrap();
+    std::fs::write(other.join("src/main.rs"), "fn main() {}\n").unwrap();
+    let mut app = app_with(&other.join("src/main.rs"), false);
+    let root = app.editor.root().expect("project open").to_path_buf();
+    app.canvas_db_override = Some(db);
+    let out = root.join("src").join("Card.svelte");
+    let err = app
+        .canvas_export_open(Some("card".to_owned()), out.clone())
+        .expect_err("a project without a design is refused");
+    assert!(err.contains("Canvas"), "the error tells the user: {err}");
+    assert!(!out.exists(), "nothing was written");
+}
+
+/// Sprint 007 (B15, B16): the press travels from the Canvas window to the
+/// project's code window: `<project>/src/<Frame>.svelte` is written through
+/// the real service and opens as that window's tab, and its window comes to
+/// the front. A frame name with spaces keeps its characters.
+#[test]
+fn an_export_press_runs_in_the_project_code_window() {
+    let dir = tempfile::tempdir().expect("temp");
+    let project = dir.path().join("app");
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::write(project.join("src/main.rs"), "fn main() {}\n").unwrap();
+    let mut winc = crate::winc::Winc::new(None, None);
+    let key = winc.add_detached(app_with(&project.join("src/main.rs"), false));
+    winc.settle_for_test();
+    let root = winc
+        .app(key)
+        .editor
+        .root()
+        .expect("project open")
+        .to_path_buf();
+    let (db, links) = sample_design_for(dir.path(), &root);
+    winc.app(key).state.canvas_design_by_project = links;
+    winc.app(key).canvas_db_override = Some(db);
+    winc.set_canvas_project_for_test(Some(root.clone()));
+
+    winc.canvas_export_pressed_for_test(Some("card".to_owned()), "Hero Card!");
+    winc.canvas_export();
+    let out = root.join("src").join("HeroCard.svelte");
+    let source = std::fs::read_to_string(&out).expect("the frame was exported");
+    assert!(source.contains("exported from Meru Canvas"));
+    assert!(
+        winc.app(key)
+            .editor
+            .active()
+            .is_some_and(|doc| doc.path.as_deref() == Some(out.as_path())),
+        "the exported file is the open tab of the project's window"
+    );
+
+    // Without a selected frame the whole design exports to CanvasExport.svelte.
+    winc.canvas_export_pressed_for_test(None, "");
+    winc.canvas_export();
+    let whole = root.join("src").join("CanvasExport.svelte");
+    let source = std::fs::read_to_string(&whole).expect("the design was exported");
+    assert!(source.contains("exported from Meru Canvas"));
+    assert!(
+        winc.app(key)
+            .editor
+            .active()
+            .is_some_and(|doc| doc.path.as_deref() == Some(whole.as_path()))
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

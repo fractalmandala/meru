@@ -16,6 +16,8 @@ use meru_canvas_db::service::{
 use meru_canvas_model::Document;
 use meru_canvas_model::Transaction;
 
+use crate::app::App;
+
 /// One typed change the agent asks for on a project's design.
 #[derive(Debug, Clone)]
 pub(crate) enum CanvasIntent {
@@ -133,11 +135,82 @@ pub(crate) fn canvas_agent_apply(
     })
 }
 
+/// The file name for an exported frame (B15): the frame's name kept to
+/// `[A-Za-z0-9_-]`, or `CanvasExport` when nothing is left. A whole-design
+/// export (no selected frame) has an empty name and lands here too.
+pub(crate) fn export_file_name(name: &str) -> String {
+    let kept: String = (name.chars())
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    if kept.is_empty() {
+        "CanvasExport".to_owned()
+    } else {
+        kept
+    }
+}
+
+impl App {
+    /// Exports the project's design (the frame `root`, or the whole design
+    /// when `root` is `None`) as a Svelte 5 file at `out`, then opens the
+    /// written file in this window's editor as editable code (B15, B16).
+    /// Never creates a design: a project without one is an error that tells
+    /// the user to open its Canvas first.
+    ///
+    /// The caller (the canvas window glue in `winc`) resolves `out` from this
+    /// window's project root and the frame's inspector name; this method owns
+    /// the service lookup and the editor open.
+    ///
+    /// # Errors
+    /// Why the file was not written; nothing is written on error.
+    pub(crate) fn canvas_export_open(
+        &mut self,
+        root: Option<String>,
+        out: PathBuf,
+    ) -> Result<PathBuf, String> {
+        let project = self
+            .editor
+            .root()
+            .map(Path::to_path_buf)
+            .ok_or_else(|| "open a project folder first".to_owned())?;
+        let db_path = self.canvas_export_db().ok_or_else(|| {
+            "Meru's state folder is not set; the Canvas database is not available".to_owned()
+        })?;
+        let links = self.state.canvas_design_by_project.clone();
+        let service = CanvasService::open(&db_path).map_err(|e| e.to_string())?;
+        let design = service
+            .design_for_project(&project, &links)
+            .map_err(|e| e.to_string())?
+            .id;
+        let written = service
+            .export_svelte(&design, root.as_deref(), &out)
+            .map_err(|e| e.to_string())?;
+        self.open_path(&written);
+        Ok(written)
+    }
+
+    /// The Canvas database exports read from: the shared one under Meru's
+    /// state folder, or the test's temp database (`trash`-style seam).
+    fn canvas_export_db(&self) -> Option<PathBuf> {
+        if let Some(db) = &self.canvas_db_override {
+            return Some(db.clone());
+        }
+        winc_config::meru_canvas_db_path()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use meru_canvas_model::ops::Operation;
     use meru_canvas_model::{ElementNode, NAME_ATTRIBUTE, Namespace, Node, TextNode};
+
+    #[test]
+    fn export_file_names_keep_frame_characters() {
+        assert_eq!(export_file_name("Hero Card"), "HeroCard");
+        assert_eq!(export_file_name("Nav_Bar-2"), "Nav_Bar-2");
+        assert_eq!(export_file_name("***"), "CanvasExport");
+        assert_eq!(export_file_name(""), "CanvasExport");
+    }
 
     #[test]
     fn agent_apply_creates_moves_text_and_undos_like_the_window() {

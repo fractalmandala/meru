@@ -2,8 +2,9 @@
 //! the design surface (frames, shapes, text from the taken layout boxes) and
 //! the inspector panel on the right. Drawn from
 //! [`CanvasUi`](crate::app::canvas_ui::CanvasUi); this module also records the
-//! screen rects of the canvas area, the inspector fields and the Retry button
-//! back into the state, so hit-testing uses the same geometry as painting.
+//! screen rects of the canvas area, the inspector fields, the Retry button and
+//! the Export Svelte button back into the state, so hit-testing uses the same
+//! geometry as painting.
 
 use cpui_render::{Color, Font, Frame, Rect, StrokeStyle};
 use meru_canvas_css::color::Rgba;
@@ -38,6 +39,7 @@ pub(crate) fn draw(ui: &mut CanvasUi, look: &Look, frame: &mut Frame<'_>, size: 
     ui.canvas_rect = canvas_rect;
     ui.field_rects.clear();
     ui.retry_rect = None;
+    ui.export_rect = None;
 
     let canvas_bg = if look.dark {
         Color::hex(0x2b2d30)
@@ -327,4 +329,24 @@ fn draw_inspector(ui: &mut CanvasUi, look: &Look, frame: &mut Frame<'_>, panel: 
         look.muted,
         panel,
     );
+    y += 26.0;
+
+    // Export Svelte (B15, B16): the selected frame becomes a `.svelte` file in
+    // the project and opens in the editor. Only a selected frame can export,
+    // so the button (and its hit rect) exists only then; the window runs the
+    // press through `CanvasUi::take_export`.
+    if y + FIELD_H <= panel.bottom() {
+        let button = Rect::new(content_x, y, content_w, FIELD_H);
+        frame.rect_clipped(button, 6.0, Color::hex(0x3574f0), panel);
+        let label = "Export Svelte";
+        let tw = frame.measure(Font::ui(12.0), label);
+        frame.text(
+            Font::ui(12.0),
+            (button.x + (button.w - tw) / 2.0, button.y + 16.0),
+            label,
+            Color::hex(0xffffff),
+            panel,
+        );
+        ui.export_rect = Some(button);
+    }
 }

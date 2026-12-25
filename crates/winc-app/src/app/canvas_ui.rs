@@ -71,6 +71,19 @@ pub(crate) enum CanvasKey {
     Char(char),
 }
 
+/// One Export Svelte press from the inspector (B15, B16): the frame to
+/// export and the name for the written file. The window hands it to the
+/// application layer, which runs the export in the project's code window and
+/// opens the file there; the UI itself knows no paths.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct CanvasExportPress {
+    /// The selected frame's node id, or `None` to export the whole design.
+    pub root: Option<String>,
+    /// The selected frame's inspector name (its `data-name` or tag), for
+    /// `<project>/src/<name>.svelte`.
+    pub frame_name: String,
+}
+
 /// How a laid-out box paints.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum PaintKind {
@@ -203,6 +216,9 @@ pub(crate) struct CanvasUi {
     pub field_rects: Vec<(InspectorField, Rect)>,
     /// The Retry button's screen rect, when an error is shown.
     pub retry_rect: Option<Rect>,
+    /// The Export Svelte button's screen rect, filled by the view each draw
+    /// (only while a frame is selected).
+    pub export_rect: Option<Rect>,
     /// The canvas area's screen rect, filled by the view each draw.
     pub canvas_rect: Rect,
     /// A move/resize preview rect while dragging, in page coordinates.
@@ -212,6 +228,9 @@ pub(crate) struct CanvasUi {
     redo_stack: Vec<Transaction>,
     drag: Option<Drag>,
     space_held: bool,
+    /// An Export Svelte press waits for the window to run it (see
+    /// [`take_export`](Self::take_export)).
+    export_pressed: bool,
 }
 
 impl Default for CanvasUi {
@@ -239,6 +258,7 @@ impl CanvasUi {
             focused_field: None,
             field_rects: Vec::new(),
             retry_rect: None,
+            export_rect: None,
             canvas_rect: Rect::default(),
             drag_preview: None,
             service: None,
@@ -246,6 +266,7 @@ impl CanvasUi {
             redo_stack: Vec::new(),
             drag: None,
             space_held: false,
+            export_pressed: false,
         }
     }
 
@@ -677,6 +698,14 @@ impl CanvasUi {
                 return true;
             }
         }
+        if let Some(rect) = self.export_rect
+            && rect.contains(x, y)
+        {
+            // The window runs the export in the project's code window; see
+            // `take_export`.
+            self.export_pressed = true;
+            return true;
+        }
         self.focused_field = None;
         let origin = (self.canvas_rect.x, self.canvas_rect.y);
         if !self.canvas_rect.contains(x, y) {
@@ -795,6 +824,28 @@ impl CanvasUi {
         } else {
             false
         }
+    }
+
+    /// Takes the waiting Export Svelte press, if [`press`](Self::press) hit
+    /// the button: the selected frame's node id (or `None` for the whole
+    /// design, with an empty name so the file falls back to `CanvasExport`)
+    /// and the frame's inspector name. The caller resolves the output path
+    /// from its project and opens the written file (B15, B16).
+    pub(crate) fn take_export(&mut self) -> Option<CanvasExportPress> {
+        if !self.export_pressed {
+            return None;
+        }
+        self.export_pressed = false;
+        let root = self.selected.clone();
+        let frame_name = match &root {
+            Some(_) => self
+                .drafts
+                .get(&InspectorField::Name)
+                .cloned()
+                .unwrap_or_default(),
+            None => String::new(),
+        };
+        Some(CanvasExportPress { root, frame_name })
     }
 
     /// A mouse-wheel step at screen (`x`, `y`): zoom around the cursor.

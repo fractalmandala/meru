@@ -8,7 +8,8 @@ pub(crate) mod animation;
 pub(crate) mod canvas;
 #[allow(
     dead_code,
-    reason = "the lead wires the chat call site (sprint 007 piece B)"
+    reason = "the in-app agent API of sprint 007 piece B: no production caller yet, the chat \
+             reaches the service through the meru-canvas CLI"
 )]
 pub(crate) mod canvas_agent;
 pub(crate) mod canvas_ui;
@@ -47,7 +48,6 @@ use animation::{
 };
 pub(crate) use diff::{DIFF_TEXT_PAD, DiffParts, DiffTarget, HunkKind, diff_parts};
 pub use editor::PromptKind;
-pub(crate) use status::breadcrumb::{Crumb, CrumbBar};
 pub use editor::conflict::{ConflictAction, OverwriteChoice};
 pub use editor::editing::BraceKey;
 pub use editor::folding::FoldMotion;
@@ -100,6 +100,7 @@ pub(crate) use settings::about::UpdateAction;
 pub(crate) use settings::shortcuts::KeyEdit;
 pub(crate) use settings::{CommunityInlineReadme, exclude_text, rulers_text};
 pub use settings::{DialogCache, SettingsState};
+pub(crate) use status::breadcrumb::{Crumb, CrumbBar};
 pub(crate) use status::install_extension_languages;
 pub(crate) use status::language_picker::LanguageRow;
 pub use status::motion::{StatusEntry, StatusKey, StatusMotion, StatusRow};
@@ -1096,6 +1097,9 @@ pub struct App {
     pub(crate) tools: tools::ToolsState,
     /// Meru Svelte visual Design mode state and `WKWebView` host.
     pub design: design::DesignState,
+    /// Canvas 导出读取的数据库路径；`None` 时用 Meru 状态目录下的共享数据库
+    /// （[`winc_config::meru_canvas_db_path`]）。测试指向临时数据库（与 `trash` 同类的接缝）。
+    pub(crate) canvas_db_override: Option<PathBuf>,
 
     // 右键菜单、关闭和退出
     /// 删除文件使用的函数：正常运行时移到废纸篓，测试中替换为直接删除，避免写入用户的废纸篓。

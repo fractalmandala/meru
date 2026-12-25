@@ -181,6 +181,39 @@ impl Winc {
         if self.canvas.window_event(event) {
             self.canvas_closed();
         }
+        self.canvas_export();
+    }
+
+    /// Runs a waiting Export Svelte press from the Canvas window (B15, B16):
+    /// the selected frame becomes `<project>/src/<Frame>.svelte` through the
+    /// Canvas service in the project's code window, and the written file opens
+    /// there as a tab (which comes to the front). Without a selected frame the
+    /// whole design exports to `CanvasExport.svelte`. Nothing happens when no
+    /// press waits, or when no code window has a project open.
+    pub(crate) fn canvas_export(&mut self) {
+        let Some(press) = self.canvas.take_pending_export() else {
+            return;
+        };
+        let Some(key) = self.canvas_code_window() else {
+            eprintln!("meru: the Canvas export needs a code window with the project open");
+            return;
+        };
+        let Some(app) = self.by_key(key) else {
+            return;
+        };
+        let Some(project) = app.editor.root().map(std::path::Path::to_path_buf) else {
+            eprintln!("meru: the Canvas export needs a code window with a project folder");
+            return;
+        };
+        let name = crate::app::canvas_agent::export_file_name(&press.frame_name);
+        let out = project.join("src").join(format!("{name}.svelte"));
+        match app.canvas_export_open(press.root, out) {
+            Ok(written) => {
+                eprintln!("meru: exported {}", written.display());
+                self.raise_code_window(key);
+            }
+            Err(err) => eprintln!("meru: the Canvas export failed: {err}"),
+        }
     }
 
     /// The canvas window has closed: remember that (B9). When it was the last window on screen
@@ -354,6 +387,16 @@ impl Winc {
     /// Test only: the canvas shows the canvas of `project`.
     pub(crate) fn set_canvas_project_for_test(&mut self, project: Option<PathBuf>) {
         self.canvas.set_project_for_test(project);
+    }
+
+    /// Test only: the Canvas window pressed Export Svelte for `root`
+    /// (`None`: the whole design) named `frame_name`.
+    pub(crate) fn canvas_export_pressed_for_test(
+        &mut self,
+        root: Option<String>,
+        frame_name: &str,
+    ) {
+        self.canvas.export_pressed_for_test(root, frame_name);
     }
 
     /// Test only: the canvas window counts as open (tests have no window to show it in).
