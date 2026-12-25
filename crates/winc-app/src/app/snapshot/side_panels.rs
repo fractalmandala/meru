@@ -423,3 +423,35 @@ fn fractalstyler_folder_and_pins_survive_a_restart_b26_b31() {
         Some(styles.as_path())
     );
 }
+
+/// Repro (owner live check): wheel over a tool in the right dock must scroll it, as in the
+/// bottom dock.
+#[test]
+fn wheel_scrolls_a_tool_in_the_right_dock() {
+    use winit::event::{MouseScrollDelta, TouchPhase};
+
+    let dir = sample_folder("side-panels-scroll-right");
+    let mut app = app_with(&dir, false);
+    // The bottom panel open is the condition that used to steal the wheel (the fallback
+    // header threshold came from the bottom card, so most of the right dock counted as
+    // the tab strip).
+    app.show_tool_tab(ToolKind::Problems);
+    app.show_tool_tab(ToolKind::Hungnotes);
+    app.tools.hungnotes.body.set_text(&(0..80).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n"));
+    paint(&mut app);
+    let rect = app
+        .tool_content_rect(ToolKind::Hungnotes)
+        .expect("hungnotes content rect in the right dock");
+    let (x, y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    app.on_mouse_move(x, y);
+    let target = app.scroll_target_at(x, y);
+    app.on_wheel_event(
+        MouseScrollDelta::PixelDelta(winit::dpi::PhysicalPosition::new(0.0, 600.0)),
+        TouchPhase::Moved,
+    );
+    paint(&mut app);
+    assert!(
+        app.tools.hungnotes.body.view.scroll > 0.0,
+        "wheel at ({x},{y}) target={target:?} rect={rect:?} did not scroll the notes"
+    );
+}

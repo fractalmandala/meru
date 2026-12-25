@@ -175,9 +175,12 @@ impl App {
         }
         let in_list =
             |app: &App| app.commit_parts().list.contains(x, y) || app.in_commit_overflow(x, y);
-        // 分栏时按鼠标所在的那一栏的标签栏算。
+        // 分栏时按鼠标所在的那一栏的标签栏算。栏卡片缺席时（辅助标签显示在内容区）按点
+        // 所在的停靠卡片算：不能退回默认（下方）卡片，否则下方栏开着时右侧栏大半被判成
+        // 标签条，滚轮不滚动工具（owner live check, sprint 004 follow-up）。
         let group = (self.terminal_group_at(x, y))
             .and_then(|at| self.terminal_group_cards().get(at).copied())
+            .or_else(|| self.terminal_dock_at(x, y).map(|dock| self.terminal_dock_card(dock)))
             .unwrap_or(l.terminal);
         let terminal_header = group.y + crate::app::terminal::header_height(group);
         // 查找条浮在编辑区之上，滚轮落在有多行文字的输入框上时滚动输入框。
