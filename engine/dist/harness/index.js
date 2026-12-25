@@ -589,9 +589,14 @@ addEventListener('error', (e) => { if (!/^ResizeObserver loop/.test(e.message)) 
 addEventListener('unhandledrejection', (e) => post({ t: 'harness-error', file: null, phase: 'runtime', error: { ok: false, message: messageOf(e.reason) } }));
 
 post({ t: 'harness-ready', files, styles: STYLE_LOADERS.map((l) => l[0]), background: pageBackground, scheme: getComputedStyle(document.documentElement).colorScheme });
-const initialFile = new URLSearchParams(location.search).get('file');
+const initialParams = new URLSearchParams(location.search);
+const initialFile = initialParams.get('file');
+const initialText = initialParams.get('text');
 if (initialFile && files.includes(initialFile)) {
-  handleHarnessCommand({ __surface: true, frame: FRAME, cmd: 'component', file: initialFile, props: {} });
+  // text (Meru's sprint 006b, B16) overrides the component name as the default children:
+  // a children snippet prop, which the mount already turns into textSnippet (see mountCard).
+  const props = initialText ? { children: { $snippet: initialText } } : {};
+  handleHarnessCommand({ __surface: true, frame: FRAME, cmd: 'component', file: initialFile, props });
 }
 `;
 }
