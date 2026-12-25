@@ -1,0 +1,172 @@
+use meru_canvas_css::{Env, StyledTree};
+use meru_canvas_model::Document;
+
+use crate::{Content, Host, Layout, TextRun, layout};
+
+/// Monospace-ish metrics: every char is half the font size wide.
+struct Fixed;
+
+impl Host for Fixed {
+    fn measure_text(&mut self, run: &TextRun, max_width: Option<f32>) -> (f32, f32) {
+        let cw = run.base.size * 0.5;
+        let lh = run.base.line_height;
+        let total = run.text.chars().count() as f32 * cw;
+        match max_width {
+            None => (total, lh),
+            Some(0.0) => {
+                let longest = run
+                    .text
+                    .split_whitespace()
+                    .map(|w| w.chars().count())
+                    .max()
+                    .unwrap_or(0) as f32
+                    * cw;
+                (
+                    longest,
+                    lh * run.text.split_whitespace().count().max(1) as f32,
+                )
+            }
+            Some(w) => {
+                let lines = (total / w.max(cw)).ceil().max(1.0);
+                (total.min(w), lh * lines)
+            }
+        }
+    }
+    fn image_size(&mut self, _src: &str) -> Option<(f32, f32)> {
+        None
+    }
+}
+
+fn lay(json: &str) -> (Document, Layout) {
+    let Ok(doc) = Document::parse(json) else {
+        panic!("parses")
+    };
+    let st = StyledTree::build(
+        &doc,
+        &doc.ordered_roots(),
+        Env {
+            viewport: (1000.0, 800.0),
+        },
+    );
+    let l = layout(&st, (1000.0, 800.0), &mut Fixed);
+    (doc, l)
+}
+
+fn rect(l: &Layout, id: &str) -> [f32; 4] {
+    l.boxes[l.by_node[id]].rect
+}
+
+const CARD: &str = r##"{
+  "model":"web","schemaVersion":3,"id":"d","name":"Doc",
+  "nodes":{
+    "frame":{"kind":"element","id":"frame","parentId":null,"order":1,"namespace":"html","tag":"div","attributes":{},
+      "styles":{"position":"absolute","left":"100px","top":"50px","width":"400px","height":"300px","display":"flex","flex-direction":"column","padding":"20px","gap":"10px","box-sizing":"border-box"}},
+    "a":{"kind":"element","id":"a","parentId":"frame","order":1,"namespace":"html","tag":"div","attributes":{},"styles":{"height":"40px"}},
+    "b":{"kind":"element","id":"b","parentId":"frame","order":2,"namespace":"html","tag":"p","attributes":{},"styles":{"margin":"0","font-size":"10px","line-height":"20px"}},
+    "bt":{"kind":"text","id":"bt","parentId":"b","order":1,"text":"Hello <b>"},
+    "bs":{"kind":"element","id":"bs","parentId":"b","order":2,"namespace":"html","tag":"strong","attributes":{},"styles":{}},
+    "bst":{"kind":"text","id":"bst","parentId":"bs","order":1,"text":"world"},
+    "c":{"kind":"element","id":"c","parentId":"frame","order":3,"namespace":"html","tag":"div","attributes":{},"styles":{"width":"calc(100% - 60px)","flex-grow":"1"}}
+  },
+  "roots":["frame"],"stylesheets":{},"stylesheetOrder":[],"components":{},"instances":{},"metadata":{"createdAt":0,"updatedAt":0}
+}"##;
+
+#[test]
+fn flex_column_with_text_and_calc() {
+    let (_, l) = lay(CARD);
+    assert_eq!(rect(&l, "frame"), [100.0, 50.0, 400.0, 300.0]);
+    assert_eq!(rect(&l, "a"), [120.0, 70.0, 360.0, 40.0]);
+    let b = rect(&l, "b");
+    assert_eq!((b[1], b[3]), (120.0, 20.0));
+    let p = &l.boxes[l.by_node["b"]];
+    let Content::Text(run) = &l.boxes[p.children[0]].content else {
+        panic!("paragraph leaf")
+    };
+    // No white space between the text and <strong>, so none between the words.
+    assert_eq!(run.text, "Hello <b>world");
+    assert!(run.spans.iter().any(|s| s.weight == Some(700.0)));
+    let c = rect(&l, "c");
+    // 100% of the 360 content width, minus 60.
+    assert_eq!(c[2], 300.0);
+    // Grows into what is left: 300 - 40 (padding) - 40 - 20 - 2 gaps of 10.
+    assert_eq!(c[3], 180.0);
+}
+
+#[test]
+fn subtree_hit_and_paint_bounds_track_overflow_shadows_and_transforms() {
+    let json = r##"{
+      "model":"web","schemaVersion":3,"id":"d","name":"Bounds",
+      "nodes":{
+        "visible":{"kind":"element","id":"visible","parentId":null,"order":1,"namespace":"html","tag":"div","attributes":{},
+          "styles":{"position":"absolute","left":"100px","top":"100px","width":"100px","height":"100px","box-shadow":"10px 20px 5px 4px #000"}},
+        "out":{"kind":"element","id":"out","parentId":"visible","order":1,"namespace":"html","tag":"div","attributes":{},
+          "styles":{"position":"absolute","left":"250px","top":"0px","width":"50px","height":"50px"}},
+        "clipped":{"kind":"element","id":"clipped","parentId":null,"order":2,"namespace":"html","tag":"div","attributes":{},
+          "styles":{"position":"absolute","left":"500px","top":"100px","width":"100px","height":"100px","overflow":"hidden"}},
+        "hidden_child":{"kind":"element","id":"hidden_child","parentId":"clipped","order":1,"namespace":"html","tag":"div","attributes":{},
+          "styles":{"position":"absolute","left":"300px","top":"0px","width":"50px","height":"50px"}},
+        "moved":{"kind":"element","id":"moved","parentId":null,"order":3,"namespace":"html","tag":"div","attributes":{},
+          "styles":{"position":"absolute","left":"0px","top":"0px","width":"40px","height":"40px","transform":"translate(200px, 300px)"}}
+      },
+      "roots":["visible","clipped","moved"],"stylesheets":{},"stylesheetOrder":[],"components":{},"instances":{},"metadata":{"createdAt":0,"updatedAt":0}
+    }"##;
+    let (_, l) = lay(json);
+    let vis = &l.boxes[l.by_node["visible"]];
+    // Overflow-visible child at x=100+250=350..400 expands hit_bounds beyond 200.
+    assert_eq!(vis.hit_bounds, [100.0, 100.0, 400.0, 200.0]);
+    // Shadow (+10,+20, blur 5*3=15, spread 4 => outset 19) expands paint_bounds past own rect.
+    assert!(
+        vis.paint_bounds[0] <= 91.0 && vis.paint_bounds[3] >= 239.0 && vis.paint_bounds[2] >= 400.0
+    );
+
+    let clip = &l.boxes[l.by_node["clipped"]];
+    // Overflow-hidden clamps hit_bounds and paint_bounds to the container's border box.
+    assert_eq!(clip.hit_bounds, [500.0, 100.0, 600.0, 200.0]);
+    assert_eq!(clip.paint_bounds, [500.0, 100.0, 600.0, 200.0]);
+
+    let moved = &l.boxes[l.by_node["moved"]];
+    assert_eq!(moved.hit_bounds, [200.0, 300.0, 240.0, 340.0]);
+    assert_eq!(moved.paint_bounds, [200.0, 300.0, 240.0, 340.0]);
+}
+
+#[test]
+fn bidi_scopes_keep_one_collapsed_space_and_a_block_override_reorders_its_text() {
+    use meru_canvas_css::style::Direction;
+    let base = Document::empty("d", "D", 0.0);
+    let html = r#"<p>a <bdi> </bdi>b</p><p style="direction:rtl;unicode-bidi:bidi-override">abc</p><p style="unicode-bidi:plaintext">שלום world</p>"#;
+    let plan = base
+        .import_html(
+            html,
+            meru_canvas_model::html::Target::Append { parent: None },
+        )
+        .expect("import");
+    let doc = base
+        .apply(&meru_canvas_model::Transaction::new("T", plan.operations))
+        .expect("apply")
+        .document;
+    let st = StyledTree::build(
+        &doc,
+        &doc.ordered_roots(),
+        Env {
+            viewport: (1000.0, 800.0),
+        },
+    );
+    let l = layout(&st, (1000.0, 800.0), &mut Fixed);
+    let runs: Vec<_> = l
+        .boxes
+        .iter()
+        .filter_map(|b| match &b.content {
+            Content::Text(run) => Some(run.as_ref().clone()),
+            _ => None,
+        })
+        .collect();
+    let visible = |run: &TextRun| {
+        run.text
+            .chars()
+            .filter(|&c| !crate::text::is_bidi_control(c))
+            .collect::<String>()
+    };
+    assert_eq!(visible(&runs[0]), "a b", "{:?}", runs[0].text);
+    assert_eq!(runs[1].text, "\u{202E}abc\u{202C}");
+    assert_eq!(runs[2].direction, Direction::Rtl);
+}

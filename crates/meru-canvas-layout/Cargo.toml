@@ -1,0 +1,15 @@
+[package]
+name = "meru-canvas-layout"
+version = "0.1.0"
+description = "CSS layout (block, flex, grid, inline text) for Meru Canvas documents, on Taffy (taken from Sheet, MIT)."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "MIT"
+repository.workspace = true
+homepage.workspace = true
+
+[dependencies]
+meru-canvas-model.workspace = true
+meru-canvas-css.workspace = true
+taffy = { version = "0.15", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "block_layout", "content_size"] }

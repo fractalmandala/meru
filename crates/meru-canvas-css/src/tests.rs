@@ -1,0 +1,771 @@
+use meru_canvas_model::Document;
+
+use crate::cascade::{Env, StyledTree};
+use crate::color::Rgba;
+use crate::length::Length;
+use crate::style::{Display, FlexDirection};
+
+fn doc() -> Document {
+    let json = r##"{
+      "model":"web","schemaVersion":3,"id":"d","name":"Doc",
+      "nodes":{
+        "card":{"kind":"element","id":"card","parentId":null,"order":1,"namespace":"html","tag":"div","attributes":{"class":"card big"},"styles":{"padding":"8px 12px"}},
+        "title":{"kind":"element","id":"title","parentId":"card","order":1,"namespace":"html","tag":"h2","attributes":{},"styles":{}},
+        "t":{"kind":"text","id":"t","parentId":"title","order":1,"text":"Hello"},
+        "btn":{"kind":"element","id":"btn","parentId":"card","order":2,"namespace":"html","tag":"button","attributes":{"class":"btn"},"styles":{"color":"red"}}
+      },
+      "roots":["card"],
+      "stylesheets":{"s":{"id":"s","name":"Main","order":1,"ruleOrder":["r1","r2","r3","r4"],"rules":{
+        "r1":{"id":"r1","selector":":root","declarations":{"--accent":"#38bdf8","--pad":"4px","font-family":"\"JetBrains Mono\", monospace"},"conditions":[],"order":1},
+        "r2":{"id":"r2","selector":".card","declarations":{"display":"flex","flex-direction":"column","background-color":"var(--accent)","width":"calc(100% - 2 * var(--pad))"},"conditions":[],"order":2},
+        "r3":{"id":"r3","selector":".card > .btn","declarations":{"color":"blue !important","padding":"var(--missing, 3px)"},"conditions":[],"order":3},
+        "r4":{"id":"r4","selector":".big h2","declarations":{"font-size":"2em"},"conditions":[{"kind":"media","query":"(min-width: 2000px)"}],"order":4}
+      }}},
+      "stylesheetOrder":["s"],"components":{},"instances":{},"metadata":{"createdAt":0,"updatedAt":0}
+    }"##;
+    match Document::parse(json) {
+        Ok(d) => d,
+        Err(e) => panic!("{e}"),
+    }
+}
+
+#[test]
+fn repeated_cards_match_the_uncached_inspection_cascade() {
+    use crate::cascade::DynamicState;
+    let html = "<style>
+        :root{--ink:#203040}
+        article{container-type:inline-size}
+        p,p:first-child{color:var(--ink);padding:1em}
+        article p{color:#777}
+        p:hover{padding:2em}
+        span{container-name:inherit;container-type:inherit}
+        @container (min-width: 400px){strong{font-size:21px}}
+        </style>
+        <article><p>A</p><p>B</p><p>C</p><p>D</p><p hidden>E</p><p style='color:red'>F</p>
+            <input type='hidden'><input><strong>G</strong></article>
+        <article style='--ink:blue'><p>H</p><strong>I</strong></article>
+        <article style='font-size:12px'><p>J</p><p>K</p></article>
+        <article style='container-name:first'><span></span><span></span></article>
+        <article style='container-name:second'><span></span></article>
+        <svg><path fill='blue'/><path fill='red'/></svg>";
+    let base = Document::empty("d", "Cards", 0.);
+    let plan = base
+        .import_html(
+            html,
+            meru_canvas_model::html::Target::Append { parent: None },
+        )
+        .expect("plan");
+    let d = base
+        .apply(&meru_canvas_model::Transaction::new(
+            "Cards",
+            plan.operations,
+        ))
+        .expect("apply")
+        .document;
+    let env = Env {
+        viewport: (900., 600.),
+    };
+    let ids = d.nodes.keys().cloned().collect();
+    let sizes = std::collections::HashMap::from([
+        (d.roots[0].clone(), (480., 200.)),
+        (d.roots[1].clone(), (320., 200.)),
+    ]);
+    let children = d.index().children(&d.roots[0]).to_vec();
+    for hovered in [None, Some(children[2].as_str())] {
+        let state = DynamicState {
+            hovered,
+            ..Default::default()
+        };
+        let tree = StyledTree::build_live(&d, &d.roots, env, &sizes, state);
+        let reference = StyledTree::live_styles(&d, &d.roots, env, &sizes, state, &ids).tree;
+        assert_eq!(tree.by_id, reference.by_id);
+        for (a, b) in tree.nodes.iter().zip(&reference.nodes) {
+            assert_eq!(
+                (&a.source, &a.parent, &a.children, &a.attributes),
+                (&b.source, &b.parent, &b.children, &b.attributes)
+            );
+            assert_eq!(
+                (&a.style, &a.uses, &a.container),
+                (&b.style, &b.uses, &b.container),
+                "{:?}",
+                a.source
+            );
+        }
+    }
+}
+
+#[test]
+fn feature_queries_only_apply_supported_values_and_remain_in_exports() {
+    use crate::cascade::supports_matches;
+    for yes in [
+        "(display:grid)",
+        "(display:flex) and (gap: 1rem)",
+        "(unknown:x) or (color: #2248e8)",
+        "not (not-a-css-prop:abc)",
+        "((display: flex) and (font-weight:700)) or (unsupported:no)",
+        "(width: calc(100% - 12px))",
+        "(--brand: blue)",
+        "selector(.kicker:hover)",
+    ] {
+        assert!(supports_matches(yes), "{yes}");
+    }
+    for no in [
+        "(display: pretend)",
+        "(display: grid) and (not-a-css-prop:abc)",
+        "(unknown:1) or (width: potato)",
+        "not (color: rgb(10, 50, 80))",
+        "((color:red) and (display:grid)",
+        "(gap:bad)",
+        "selector(:unknown)",
+        "not (width: 1px",
+        "(opacity:1) and (color:red) or (color:blue)",
+    ] {
+        assert!(!supports_matches(no), "{no}");
+    }
+    let base = doc();
+    let html = "<style>.line{color:#006245}@supports (not-a-css-prop:abc){.line{color:#cc1111}}@supports (display:flex){.line{display:flex}}</style><div class='line'>Feature</div>";
+    let plan = base
+        .import_html(
+            html,
+            meru_canvas_model::html::Target::Append { parent: None },
+        )
+        .expect("plan");
+    let root = &plan.roots[0];
+    let d = base
+        .apply(&meru_canvas_model::Transaction::new(
+            "Insert",
+            plan.operations,
+        ))
+        .expect("apply")
+        .document;
+    let env = Env {
+        viewport: (640., 360.),
+    };
+    let tree = StyledTree::build(&d, &d.roots, env);
+    assert_eq!(tree.nodes[tree.by_id[root]].style.color.to_hex(), "#006245");
+    assert_eq!(tree.nodes[tree.by_id[root]].style.display, Display::Flex);
+    assert!(
+        !crate::rules::rules_for(&d, env.viewport, root)
+            .iter()
+            .any(|r| r.declarations.values().any(|v| v == "#cc1111"))
+    );
+    assert!(d.to_css().contains("@supports (not-a-css-prop:abc)"));
+}
+
+#[test]
+fn hidden_layers_leave_layout_but_locks_leave_it_intact() {
+    use meru_canvas_model::{LayerState, Operation, Transaction};
+    let base = doc();
+    let build = |d: &Document| {
+        StyledTree::build(
+            d,
+            &d.roots,
+            Env {
+                viewport: (640., 360.),
+            },
+        )
+    };
+    let change = |hidden| {
+        base.apply(&Transaction::new(
+            "Layer",
+            vec![Operation::LayerSetState {
+                id: "title".into(),
+                state: LayerState {
+                    locked: true,
+                    hidden,
+                },
+            }],
+        ))
+        .expect("apply")
+        .document
+    };
+    let (before, locked) = (build(&base), build(&change(false)));
+    assert_eq!(before.by_id, locked.by_id);
+    assert_eq!(before.nodes.len(), locked.nodes.len());
+    for (a, b) in before.nodes.iter().zip(&locked.nodes) {
+        assert_eq!(
+            (&a.source, &a.style, &a.attributes, &a.children),
+            (&b.source, &b.style, &b.attributes, &b.children)
+        );
+    }
+    let tree = build(&change(true));
+    assert!(
+        !tree.by_id.contains_key("title")
+            && !tree.by_id.contains_key("t")
+            && tree.by_id.contains_key("btn")
+    );
+}
+
+#[test]
+fn inspection_follows_actual_shorthands_importance_inheritance_and_mode_bindings() {
+    use crate::cascade::{DynamicState, Origin};
+    use meru_canvas_model::{Transaction, html::Target};
+    let base = doc();
+    let html = r##"<style>
+        :root { --signal: #336699; --alias: var(--signal); --weight: 700; }
+        [data-theme="night"] { --signal: #2248e8 }
+        .kicker { display:flex; gap:8px 20px; background: var(--missing, var(--alias)) !important; font-weight:var(--weight); color:#2248e8 }
+        .kicker:hover { color:#d05020 }
+    </style><section data-theme="night"><div class="kicker" style="background-color:red"><span>Radio</span></div></section>"##;
+    let plan = base
+        .import_html(html, Target::Append { parent: None })
+        .expect("import");
+    let root = &plan.roots[0];
+    let d = base
+        .apply(&Transaction::new("Import", plan.operations))
+        .expect("apply")
+        .document;
+    let index = d.index();
+    let row = &index.children(root)[0];
+    let child = &index.children(row)[0];
+    let ids = [row.clone(), child.clone()].into();
+    let env = Env {
+        viewport: (640., 360.),
+    };
+    let inspect = |state| StyledTree::inspect(&d, &None, env, &ids, &Default::default(), state);
+    let rest = inspect(DynamicState::default());
+    let fill = &rest[row].sources["background-color"];
+    assert!(fill.declaration.important);
+    assert_eq!(fill.declaration.property, "background");
+    assert!(
+        matches!(&fill.declaration.origin, Origin::Rule { selector, .. } if selector == ".kicker")
+    );
+    assert_eq!(
+        fill.variables
+            .iter()
+            .map(|v| v.property.as_str())
+            .collect::<Vec<_>>(),
+        ["--alias", "--signal"]
+    );
+    assert_eq!(fill.variables[1].node.as_ref(), Some(root));
+    assert_eq!(rest[row].effective["background-color"], "#2248e8");
+    assert_eq!(rest[row].effective["column-gap"], "20px");
+    assert_eq!(rest[row].effective["row-gap"], "8px");
+    assert_eq!(rest[row].sources["column-gap"].declaration.property, "gap");
+    assert_eq!(rest[child].effective["font-weight"], "700");
+    assert_eq!(
+        rest[child].sources["font-weight"].declaration.node.as_ref(),
+        Some(row)
+    );
+    assert!(rest[child].declared.is_empty());
+    assert!(!rest[child].sources.contains_key("background-color"));
+    let hover = inspect(DynamicState {
+        hovered: Some(child),
+        ..Default::default()
+    });
+    assert_eq!(hover[child].effective["color"], "#d05020");
+    assert!(
+        matches!(&hover[child].sources["color"].declaration.origin, Origin::Rule { selector, .. } if selector == ".kicker:hover")
+    );
+    assert_eq!(
+        rest[row].declared,
+        StyledTree::matched_declarations(&d, &None, env, &ids, &Default::default())[row]
+    );
+}
+
+#[test]
+fn cascade_vars_and_inheritance() {
+    let d = doc();
+    let t = StyledTree::build(
+        &d,
+        &d.roots,
+        Env {
+            viewport: (1440.0, 900.0),
+        },
+    );
+    let card = &t.nodes[t.by_id["card"]].style;
+    assert_eq!(card.display, Display::Flex);
+    assert_eq!(card.flex_direction, FlexDirection::Column);
+    assert_eq!(card.background_color.to_hex(), "#38bdf8");
+    assert_eq!(
+        card.width,
+        Length::Calc {
+            px: -8.0,
+            pct: 100.0
+        }
+    );
+    assert_eq!(card.padding.left, Length::px(12.0));
+    assert_eq!(&*card.font_family, "\"JetBrains Mono\", monospace");
+
+    let title = &t.nodes[t.by_id["title"]].style;
+    // The media rule does not apply at 1440 px, so the UA heading size wins.
+    assert_eq!(title.font_size, 24.0);
+    assert_eq!(title.font_weight, 700.0);
+
+    let btn = &t.nodes[t.by_id["btn"]].style;
+    // `!important` in a sheet beats a normal inline declaration.
+    assert_eq!(btn.color, Rgba::rgb8(0, 0, 255));
+    assert_eq!(btn.padding.top, Length::px(3.0));
+    let names = |id: &str| {
+        t.nodes[t.by_id[id]]
+            .uses
+            .iter()
+            .map(|s| s.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names("card"), ["accent", "pad"]);
+    assert_eq!(names("btn"), ["missing"]);
+}
+
+#[test]
+fn live_selectors_track_the_input_node_separately_from_the_styled_subject() {
+    use crate::cascade::{DynamicState, LiveInput};
+    use std::collections::HashSet;
+
+    let mut d = doc();
+    let rules = &mut d.stylesheets.get_mut("s").expect("sheet").rules;
+    rules.get_mut("r2").expect("card rule").selector = ".card:hover > h2".into();
+    rules.get_mut("r3").expect("button rule").selector = "h2:is(:hover, :active) + .btn".into();
+    rules.get_mut("r4").expect("media rule").selector = "button:focus".into();
+    let env = Env {
+        viewport: (1100., 760.),
+    };
+    let ids = HashSet::from(["card".into(), "title".into(), "btn".into()]);
+    let rest = StyledTree::live_styles(
+        &d,
+        &d.roots,
+        env,
+        &Default::default(),
+        DynamicState::default(),
+        &ids,
+    );
+    assert!(rest.inputs["card"][&LiveInput::Hover].contains("title"));
+    assert!(rest.inputs["title"][&LiveInput::Hover].contains("btn"));
+    assert!(rest.inputs["title"][&LiveInput::Active].contains("btn"));
+    assert!(!rest.inputs.contains_key("btn"));
+    let hover = DynamicState {
+        hovered: Some("title"),
+        ..Default::default()
+    };
+    let live = StyledTree::live_styles(
+        &d,
+        &d.roots,
+        env,
+        &Default::default(),
+        hover,
+        &HashSet::from(["btn".into()]),
+    );
+    assert_eq!(
+        live.tree.nodes[live.tree.by_id["btn"]].style.color,
+        Rgba::rgb8(0, 0, 255)
+    );
+    assert_eq!(live.declarations["btn"]["color"], "blue !important");
+}
+
+#[test]
+fn feature_queries_validate_tracks_opacity_ratios_filters_and_nested_variables() {
+    use crate::cascade::{supports_declaration, supports_matches};
+    for yes in [
+        "(opacity: 50%)",
+        "(aspect-ratio: 2 / 1)",
+        "(aspect-ratio: auto 16/9)",
+        "(aspect-ratio: 1.5)",
+        "(grid-template-columns: repeat(2, 1fr 20px))",
+        "(grid-template-columns: repeat(2, [start end] 1fr))",
+        "(border: 1px solid red)",
+        "(border-top: 2px dashed #000)",
+        "(border-width: 1px 2px)",
+        "(padding: calc(4px + var(--spacing)))",
+        "selector(:nth-child(2))",
+        "selector(:nth-child(2 of .item))",
+    ] {
+        assert!(supports_matches(yes), "{yes}");
+    }
+    for no in [
+        "(opacity: 50%%)",
+        "(aspect-ratio: 2 / potato)",
+        "(aspect-ratio: 1 / 2 / 3)",
+        "(aspect-ratio: -1)",
+        "(aspect-ratio: auto2)",
+        "(aspect-ratio: 2auto)",
+        "(border: potato)",
+        "(border: -1px solid red)",
+        "(border: 1px 2px solid)",
+        "(grid-template-columns: repeat(2, potato))",
+        "(grid-template-columns: repeat(2, 1fr potato))",
+        "selector(:nth-child(2 of :unknown))",
+    ] {
+        assert!(!supports_matches(no), "{no}");
+    }
+    assert!(supports_declaration(
+        "padding-top",
+        "calc(4px + var(--spacing))"
+    ));
+    assert!(!supports_declaration(
+        "padding-top",
+        "calc(4px + novar(--spacing))"
+    ));
+}
+
+#[test]
+fn nth_child_of_counts_only_matching_siblings() {
+    let base = doc();
+    let html = "<style>.row > :nth-child(2 of .item){color:#123456}</style><div class='row'><p class='item'>A</p><p class='other'>B</p><p class='item'>C</p></div>";
+    let plan = base
+        .import_html(
+            html,
+            meru_canvas_model::html::Target::Append { parent: None },
+        )
+        .expect("plan");
+    let root = plan.roots[0].clone();
+    let d = base
+        .apply(&meru_canvas_model::Transaction::new(
+            "Insert",
+            plan.operations,
+        ))
+        .expect("apply")
+        .document;
+    let tree = StyledTree::build(
+        &d,
+        &d.roots,
+        Env {
+            viewport: (640., 360.),
+        },
+    );
+    let kids = d.index().children(&root).to_vec();
+    let colors: Vec<String> = kids
+        .iter()
+        .map(|k| tree.nodes[tree.by_id[k]].style.color.to_hex())
+        .collect();
+    assert_ne!(colors[1], "#123456");
+    assert_eq!(colors[2], "#123456");
+}
+
+#[test]
+fn empty_reads_the_same_children_in_full_and_partial_builds() {
+    use meru_canvas_model::{LayerState, Operation, Transaction};
+    let mut base = doc();
+    let rule = base
+        .stylesheets
+        .get_mut("s")
+        .and_then(|s| s.rules.get_mut("r4"))
+        .expect("rule");
+    rule.selector = "h2:empty".into();
+    rule.conditions.clear();
+    rule.declarations.clear();
+    rule.declarations
+        .insert("background-color".into(), "#123456".into());
+    let d = base
+        .apply(&Transaction::new(
+            "Hide",
+            vec![Operation::LayerSetState {
+                id: "t".into(),
+                state: LayerState {
+                    locked: false,
+                    hidden: true,
+                },
+            }],
+        ))
+        .expect("apply")
+        .document;
+    let env = Env {
+        viewport: (640., 360.),
+    };
+    let tree = StyledTree::build(&d, &d.roots, env);
+    assert_eq!(
+        tree.nodes[tree.by_id["title"]]
+            .style
+            .background_color
+            .to_hex(),
+        "#123456"
+    );
+    let ids = ["title".to_owned()].into();
+    let inspected = StyledTree::inspect(
+        &d,
+        &None,
+        env,
+        &ids,
+        &Default::default(),
+        Default::default(),
+    );
+    assert_eq!(inspected["title"].effective["background-color"], "#123456");
+    let matched = StyledTree::matched_declarations(&d, &None, env, &ids, &Default::default());
+    assert_eq!(matched["title"]["background-color"], "#123456");
+}
+
+#[test]
+fn inspection_does_not_credit_a_parent_rule_for_a_user_agent_default() {
+    use meru_canvas_model::{Transaction, html::Target};
+    let base = doc();
+    let html = "<style>.lead{font-weight:700}</style><p class='lead'><strong>Bold</strong><span>Plain</span></p>";
+    let plan = base
+        .import_html(html, Target::Append { parent: None })
+        .expect("import");
+    let root = plan.roots[0].clone();
+    let d = base
+        .apply(&Transaction::new("Import", plan.operations))
+        .expect("apply")
+        .document;
+    let kids = d.index().children(&root).to_vec();
+    let ids = kids.iter().cloned().collect();
+    let inspected = StyledTree::inspect(
+        &d,
+        &None,
+        Env {
+            viewport: (640., 360.),
+        },
+        &ids,
+        &Default::default(),
+        Default::default(),
+    );
+    assert_eq!(inspected[&kids[0]].effective["font-weight"], "700");
+    assert!(!inspected[&kids[0]].sources.contains_key("font-weight"));
+    assert_eq!(
+        inspected[&kids[1]].sources["font-weight"]
+            .declaration
+            .node
+            .as_ref(),
+        Some(&root)
+    );
+}
+
+#[test]
+fn expand_into_matches_expand_for_shorthands_and_longhands() {
+    for (k, v) in [
+        ("width", "120px"),
+        ("margin", "8px 16px"),
+        ("padding", "4px 8px 12px"),
+        ("inset", "0"),
+        ("gap", "8px 12px"),
+        ("overflow", "hidden auto"),
+        ("border-radius", "6px 12px"),
+        ("border", "1px solid #000"),
+    ] {
+        let mut via_into = Vec::new();
+        crate::shorthand::expand_into(k, v, |lk, lv| via_into.push((lk.to_owned(), lv.to_owned())));
+        assert_eq!(
+            via_into,
+            crate::shorthand::expand(k, v),
+            "mismatch for {k}: {v}"
+        );
+    }
+}
+
+#[test]
+fn transform_and_translate_compose_in_css_order() {
+    let mut d = Document::empty("d", "D", 0.0);
+    let import = d
+        .import_html(
+            r#"<style>.box { translate: 40px 0; scale: 2 1; }</style><div id="b" class="box" style="rotate: 90deg; transform: translateY(5px)"></div>"#,
+            meru_canvas_model::html::Target::Append { parent: None },
+        )
+        .unwrap();
+    d = d
+        .apply(&meru_canvas_model::Transaction::new("T", import.operations))
+        .unwrap()
+        .document;
+    let tree = StyledTree::build(
+        &d,
+        &d.roots,
+        Env {
+            viewport: (800.0, 600.0),
+        },
+    );
+    let id = d.roots[0].as_str();
+    let tr = tree.nodes[tree.by_id[id]].style.transforms();
+    assert!(
+        matches!(
+            tr,
+            [
+                crate::paint::Transform::Translate(_, _),
+                crate::paint::Transform::Rotate(_),
+                crate::paint::Transform::Scale(_, _),
+                crate::paint::Transform::Translate(_, _),
+            ]
+        ),
+        "expected CSS Transforms Level 2 order (translate, rotate, scale, transform), got {tr:?}"
+    );
+}
+
+#[test]
+fn direction_dir_and_flow_relative_properties_resolve_as_a_browser_does() {
+    use crate::style::{Direction, TextAlign, UnicodeBidi};
+    let mut d = Document::empty("d", "D", 0.0);
+    let import = d
+        .import_html(
+            r#"<style>
+            .later { margin-right: 3px } .later { margin-inline-start: 9px }
+            .earlier { margin-inline-start: 9px } .earlier { margin-right: 3px }
+            .both { padding-inline: 1px 2px; border-inline-start: 4px solid red; inset-inline-end: 5px; border-start-end-radius: 6px }
+            p { text-align: right }
+            .override { direction: ltr }
+            </style>
+            <div dir="rtl"><span class="later">a</span><span class="earlier">b</span><span class="both">c</span><p>d</p><ul><li>e</li></ul>
+              <span dir="ltr">f</span><span dir="rtl" class="override">g</span><bdi>Hello</bdi><bdi>שלום</bdi><span dir="auto">123 עברית</span></div>
+            <p>h</p>"#,
+            meru_canvas_model::html::Target::Append { parent: None },
+        )
+        .unwrap();
+    d = d
+        .apply(&meru_canvas_model::Transaction::new("T", import.operations))
+        .unwrap()
+        .document;
+    let tree = StyledTree::build(
+        &d,
+        &d.roots,
+        Env {
+            viewport: (800.0, 600.0),
+        },
+    );
+    let index = d.index();
+    let kids = index.children(&d.roots[0]).to_vec();
+    let style = |id: &str| tree.nodes[tree.by_id[id]].style.clone();
+    let root = style(&d.roots[0]);
+    assert_eq!(
+        (root.direction, root.unicode_bidi),
+        (Direction::Rtl, UnicodeBidi::Isolate)
+    );
+
+    // The later declaration wins between a physical and a flow-relative longhand.
+    let later = style(&kids[0]);
+    assert_eq!(
+        (later.margin.right, later.margin.left),
+        (Length::px(9.0), Length::ZERO)
+    );
+    let earlier = style(&kids[1]);
+    assert_eq!(
+        (earlier.margin.right, earlier.margin.left),
+        (Length::px(3.0), Length::ZERO)
+    );
+    let both = style(&kids[2]);
+    assert_eq!(
+        (both.padding.right, both.padding.left),
+        (Length::px(1.0), Length::px(2.0))
+    );
+    assert_eq!(both.border.right.width, 4.0);
+    assert_eq!(both.inset.left, Length::px(5.0));
+    assert_eq!(both.radius[0], Length::px(6.0));
+
+    // `text-align: right` stays physical; `direction` inherits.
+    let p = style(&kids[3]);
+    assert_eq!(
+        (p.text_align, p.direction),
+        (TextAlign::Right, Direction::Rtl)
+    );
+    assert_eq!(p.text_align.logical(Direction::Rtl), TextAlign::Start);
+    assert_eq!(TextAlign::Right.logical(Direction::Ltr), TextAlign::End);
+    // A list's indent is `padding-inline-start`.
+    let ul = style(&kids[4]);
+    assert_eq!(
+        (ul.padding.right, ul.padding.left),
+        (Length::px(40.0), Length::ZERO)
+    );
+
+    // `dir` sits under author rules; `dir="auto"` and `<bdi>` read the first strong character.
+    assert_eq!(style(&kids[5]).direction, Direction::Ltr);
+    assert_eq!(style(&kids[6]).direction, Direction::Ltr);
+    let bdi = style(&kids[7]);
+    assert_eq!(
+        (bdi.direction, bdi.unicode_bidi),
+        (Direction::Ltr, UnicodeBidi::Isolate)
+    );
+    assert_eq!(style(&kids[8]).direction, Direction::Rtl);
+    assert_eq!(style(&kids[9]).direction, Direction::Rtl);
+    assert_eq!(style(&d.roots[1]).direction, Direction::Ltr);
+}
+
+#[test]
+fn flow_relative_shorthands_expand_to_start_and_end() {
+    use crate::shorthand::expand;
+    let pairs = |k: &str, v: &str| {
+        expand(k, v)
+            .into_iter()
+            .map(|(a, b)| format!("{a}:{b}"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        pairs("margin-inline", "4px auto"),
+        ["margin-inline-start:4px", "margin-inline-end:auto"]
+    );
+    assert_eq!(
+        pairs("inset-block", "0"),
+        ["inset-block-start:0", "inset-block-end:0"]
+    );
+    assert_eq!(
+        pairs("border-inline-width", "1px 2px"),
+        [
+            "border-inline-start-width:1px",
+            "border-inline-end-width:2px"
+        ]
+    );
+    assert_eq!(
+        pairs("border-inline-end", "2px dashed blue"),
+        [
+            "border-inline-end-width:2px",
+            "border-inline-end-style:dashed",
+            "border-inline-end-color:blue"
+        ]
+    );
+}
+
+#[test]
+fn flow_relative_resets_inheritance_and_auto_direction_follow_the_resolved_side() {
+    use crate::style::Direction;
+    let mut d = Document::empty("d", "D", 0.0);
+    let import = d
+        .import_html(
+            r#"<style>
+            .reset { margin-left: 20px } .reset { margin-inline-start: initial }
+            .parent { padding-right: 12px; border-right: 3px solid red }
+            .child { padding-inline-start: inherit; border-inline-start-width: inherit; border-inline-start-style: inherit }
+            </style>
+            <div class="reset">a</div>
+            <div dir="rtl" class="parent"><div class="child">b</div></div>
+            <div dir="auto">١abc</div><div dir="auto">١אבג</div><input dir="auto" value="שלום"><input dir="auto" placeholder="Name">"#,
+            meru_canvas_model::html::Target::Append { parent: None },
+        )
+        .unwrap();
+    d = d
+        .apply(&meru_canvas_model::Transaction::new("T", import.operations))
+        .unwrap()
+        .document;
+    let tree = StyledTree::build(
+        &d,
+        &d.roots,
+        Env {
+            viewport: (800.0, 600.0),
+        },
+    );
+    let style = |id: &str| tree.nodes[tree.by_id[id]].style.clone();
+    assert_eq!(style(&d.roots[0]).margin.left, Length::ZERO);
+    let child = d.index().children(&d.roots[1])[0].clone();
+    let child = style(&child);
+    assert_eq!(
+        (child.padding.right, child.border.right.width),
+        (Length::px(12.0), 3.0)
+    );
+    // An Arabic-Indic digit has no strong direction; the letter after it decides.
+    assert_eq!(style(&d.roots[2]).direction, Direction::Ltr);
+    assert_eq!(style(&d.roots[3]).direction, Direction::Rtl);
+    assert_eq!(style(&d.roots[4]).direction, Direction::Rtl);
+    assert_eq!(style(&d.roots[5]).direction, Direction::Ltr);
+    assert!(crate::cascade::supports_matches(
+        "(border-inline: 1px solid red)"
+    ));
+    assert!(crate::cascade::supports_matches(
+        "(border-block-start: 2px dashed blue)"
+    ));
+
+    let mut d = Document::empty("d", "D", 0.0);
+    let import = d.import_html("<p style='unicode-bidi:bidi-override'><span style='unicode-bidi:inherit'>a</span><span>b</span></p>", meru_canvas_model::html::Target::Append { parent: None }).unwrap();
+    d = d
+        .apply(&meru_canvas_model::Transaction::new("T", import.operations))
+        .unwrap()
+        .document;
+    let tree = StyledTree::build(
+        &d,
+        &d.roots,
+        Env {
+            viewport: (800.0, 600.0),
+        },
+    );
+    let kids = d.index().children(&d.roots[0]).to_vec();
+    let bidi = |id: &str| tree.nodes[tree.by_id[id]].style.unicode_bidi;
+    assert_eq!(
+        (bidi(&kids[0]), bidi(&kids[1])),
+        (
+            crate::style::UnicodeBidi::BidiOverride,
+            crate::style::UnicodeBidi::Normal
+        )
+    );
+}

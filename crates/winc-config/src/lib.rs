@@ -45,6 +45,6 @@ pub use state::{
     MAX_PLUGIN_INPUT_PROJECTS, MAX_RECENT, MAX_RECENT_FILES, MAX_SESSIONS, PaneNode, PluginSource,
     PluginUpdate, RECENT_IN_MENU, RegistrySource, RegistryStatus, RepoChangelists, Session,
     SessionPane, SessionPanes, SessionRepositories, State, Tab, TerminalEditor, TerminalGroup,
-    TerminalSession, WindowFrame, state_path, terminal_outputs_dir,
+    TerminalSession, WindowFrame, meru_canvas_db_path, state_path, terminal_outputs_dir,
 };
 pub use version::compare_versions;

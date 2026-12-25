@@ -30,6 +30,11 @@ winc-vim = { path = "crates/winc-vim" }
 winc-watch = { path = "crates/winc-watch" }
 meru-design = { path = "crates/meru-design" }
 meru-canvas = { path = "crates/meru-canvas" }
+meru-canvas-jsx = { path = "crates/meru-canvas-jsx" }
+meru-canvas-model = { path = "crates/meru-canvas-model" }
+meru-canvas-css = { path = "crates/meru-canvas-css" }
+meru-canvas-layout = { path = "crates/meru-canvas-layout" }
+meru-canvas-db = { path = "crates/meru-canvas-db" }
 pi_chat_core = { path = "crates/pi_chat_core" }
 
 # CPUI 的渲染层：文字整形、字形光栅化和 CPU 合成。

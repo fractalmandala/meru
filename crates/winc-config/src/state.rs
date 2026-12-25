@@ -216,6 +216,10 @@ pub struct State {
     pub canvas_open: bool,
     /// The project canvas of each project folder: folder -> canvas id of the personal Doop.
     pub canvas_by_project: BTreeMap<PathBuf, String>,
+    /// The Meru Canvas design of each project folder: folder -> design id in the canvas
+    /// database (see [`meru_canvas_db_path`]). Separate from `canvas_by_project`, which
+    /// holds the parked web canvas ids.
+    pub canvas_design_by_project: BTreeMap<PathBuf, String>,
     /// 上次运行的程序的版本号（如 `0.1.626`）；没有记录时为 `None`。启动时与当前版本比较，
     /// 得知这是否为更新之后的第一次启动。
     pub version: Option<String>,
@@ -739,6 +743,17 @@ impl State {
                     .collect()
             })
             .unwrap_or_default();
+        state.canvas_design_by_project =
+            (root.get("canvasDesignByProject").and_then(Json::as_object))
+                .map(|map| {
+                    map.iter()
+                        .filter_map(|(folder, id)| {
+                            let id = id.as_str().filter(|id| !id.is_empty())?;
+                            (!folder.is_empty()).then(|| (PathBuf::from(folder), id.to_owned()))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
         state.setup_pending = root.get("setupPending").and_then(Json::as_bool) == Some(true);
         state.version = root
             .get("version")
@@ -1033,6 +1048,13 @@ impl State {
                 (folder, Json::String(id.clone()))
             });
             fields.push(("canvasByProject", Json::Object(canvases.collect())));
+        }
+        if !self.canvas_design_by_project.is_empty() {
+            let designs = (self.canvas_design_by_project.iter()).map(|(folder, id)| {
+                let folder = folder.to_string_lossy().into_owned();
+                (folder, Json::String(id.clone()))
+            });
+            fields.push(("canvasDesignByProject", Json::Object(designs.collect())));
         }
 
         let badges = self.badges.iter().map(|(folder, color)| {
@@ -1364,6 +1386,13 @@ fn preferred_color(folder: &Path) -> usize {
 pub fn state_path() -> Option<PathBuf> {
     let dir = crate::files::portable_dir().or_else(user_state_dir)?;
     Some(dir.join("state.json"))
+}
+
+/// Returns the path of the Meru Canvas database: `canvas/canvas.db` next to
+/// [`state_path`] (on macOS `~/Library/Application Support/meru/canvas/canvas.db`),
+/// or `None` when the state folder cannot be determined.
+pub fn meru_canvas_db_path() -> Option<PathBuf> {
+    Some(state_path()?.parent()?.join("canvas").join("canvas.db"))
 }
 
 /// 返回保存终端最近输出的目录：状态文件 `state` 旁的 `terminals`。
