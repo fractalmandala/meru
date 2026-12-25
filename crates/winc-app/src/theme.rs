@@ -7,6 +7,7 @@ mod custom;
 mod kinds;
 mod list;
 mod palettes;
+mod vars;
 mod veil;
 pub(crate) mod vscode;
 mod winc;
@@ -16,6 +17,7 @@ pub use list::*;
 pub use palettes::*;
 pub use veil::*;
 pub use winc::*;
+pub(crate) use vars::{VarGroup, VarId, VarRow, hex as var_hex, rows as var_rows};
 
 use std::borrow::Cow;
 use std::time::Duration;
@@ -334,7 +336,7 @@ const BADGES_LIGHT: [(Color, Color); BADGE_COLORS] = [
 
 /// 一套主题的基本颜色。
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Tokens {
+pub(crate) struct Tokens {
     /// 是否为深色主题；决定后续层次是叠白还是叠黑。
     dark: bool,
     /// 窗框：两张卡片四周的留白、顶栏和状态栏。

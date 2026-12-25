@@ -4,6 +4,7 @@
 mod chat;
 mod fractalstyler;
 mod hungnotes;
+mod livethemer;
 mod oklch_lab;
 mod problems;
 
@@ -35,6 +36,7 @@ pub(in crate::view) fn draw_tools(app: &mut App, frame: &mut Frame<'_>) {
             ToolKind::Fractalstyler => fractalstyler::draw_fractalstyler(app, frame, area),
             ToolKind::Problems => problems::draw_problems(app, frame, area),
             ToolKind::Chat => chat::draw_chat(app, frame, area),
+            ToolKind::LiveThemer => livethemer::draw_livethemer(app, frame, area),
         });
     }
 }

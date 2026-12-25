@@ -74,6 +74,25 @@ impl ThemeEntry {
         self.path.as_deref()
     }
 
+    /// 返回推算这套配色所用的基本颜色；Live Themer 以此为起点现场改色。
+    pub(crate) fn tokens(&self) -> Tokens {
+        self.tokens
+    }
+
+    /// 以 `tokens` 为基本颜色重建配色：内置基底 [`Self::base`] 的调整与解析主题文件时的规则
+    /// 相同（外观与基底不同时不套用调整）。
+    pub(crate) fn build(&self, tokens: Tokens) -> Palette {
+        match BuiltIn::by_id(self.base) {
+            Some(base) if base.tokens.dark == tokens.dark => base.build(tokens),
+            _ => Palette::build(tokens),
+        }
+    }
+
+    /// 返回以此主题为起点、显示名为 `name`、颜色取自 `tokens` 的新主题文件的内容。
+    pub(crate) fn template_with(&self, name: &str, tokens: &Tokens) -> String {
+        super::custom::theme_file(name, self.base, tokens)
+    }
+
     /// 返回以此主题为起点、显示名为 `name` 的新主题文件的内容。
     pub fn template(&self, name: &str) -> String {
         super::custom::theme_file(name, self.base, &self.tokens)

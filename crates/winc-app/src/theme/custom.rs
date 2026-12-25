@@ -24,7 +24,7 @@ pub(super) struct UserTheme {
 }
 
 /// `colors` 中单独一种颜色的键，顺序即新建主题文件中的顺序。
-const COLOR_KEYS: [&str; 11] = [
+pub(super) const COLOR_KEYS: [&str; 11] = [
     "frame",
     "card",
     "popup",
@@ -38,13 +38,13 @@ const COLOR_KEYS: [&str; 11] = [
     "warning",
 ];
 /// `colors.gutter` 的键：普通行、光标所在行的行号。
-const GUTTER_KEYS: [&str; 2] = ["normal", "current"];
+pub(super) const GUTTER_KEYS: [&str; 2] = ["normal", "current"];
 /// `colors.git` 的键。
-const GIT_KEYS: [&str; 5] = ["modified", "added", "deleted", "conflict", "untracked"];
+pub(super) const GIT_KEYS: [&str; 5] = ["modified", "added", "deleted", "conflict", "untracked"];
 /// `colors.diff` 的键：修改、新增、删除。
-const DIFF_KEYS: [&str; 3] = ["modified", "added", "deleted"];
+pub(super) const DIFF_KEYS: [&str; 3] = ["modified", "added", "deleted"];
 /// `colors.syntax` 的键，顺序同 [`Tokens::resolved_syntax`]。
-const SYNTAX_KEYS: [&str; 19] = [
+pub(super) const SYNTAX_KEYS: [&str; 19] = [
     "text",
     "keyword",
     "type",
@@ -197,7 +197,7 @@ fn apply_colors(tokens: &mut Tokens, value: &Json, problems: &mut Vec<String>) {
 }
 
 /// 返回 [`COLOR_KEYS`] 中的键对应的颜色。
-fn color_mut<'a>(tokens: &'a mut Tokens, key: &str) -> Option<&'a mut Color> {
+pub(super) fn color_mut<'a>(tokens: &'a mut Tokens, key: &str) -> Option<&'a mut Color> {
     Some(match key {
         "frame" => &mut tokens.frame,
         "card" => &mut tokens.card,

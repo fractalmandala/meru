@@ -47,6 +47,8 @@ pub(crate) enum AuxTab {
     Problems,
     /// Agent 对话面板（pi）。
     Chat,
+    /// Live Themer 实时改色面板。
+    LiveThemer,
 }
 
 impl App {
@@ -74,6 +76,7 @@ impl App {
             AuxTab::Fractalstyler => self.tool_right(crate::app::tools::ToolKind::Fractalstyler),
             AuxTab::Problems => self.tool_right(crate::app::tools::ToolKind::Problems),
             AuxTab::Chat => self.tool_right(crate::app::tools::ToolKind::Chat),
+            AuxTab::LiveThemer => self.tool_right(crate::app::tools::ToolKind::LiveThemer),
         }
     }
 
@@ -206,6 +209,7 @@ impl App {
             AuxTab::Fractalstyler => self.show_tool_tab(crate::app::tools::ToolKind::Fractalstyler),
             AuxTab::Problems => self.show_tool_tab(crate::app::tools::ToolKind::Problems),
             AuxTab::Chat => self.show_tool_tab(crate::app::tools::ToolKind::Chat),
+            AuxTab::LiveThemer => self.show_tool_tab(crate::app::tools::ToolKind::LiveThemer),
         }
     }
 
@@ -227,7 +231,8 @@ impl App {
             | AuxTab::Hungnotes
             | AuxTab::Fractalstyler
             | AuxTab::Problems
-            | AuxTab::Chat => {}
+            | AuxTab::Chat
+            | AuxTab::LiveThemer => {}
         }
     }
 
@@ -286,7 +291,8 @@ impl App {
             | AuxTab::Hungnotes
             | AuxTab::Fractalstyler
             | AuxTab::Problems
-            | AuxTab::Chat => {
+            | AuxTab::Chat
+            | AuxTab::LiveThemer => {
                 if let Some(kind) = crate::app::tools::ToolKind::from_aux_tab(tab) {
                     self.tools.dock_mut(kind).right = right;
                     self.update_state(move |state| {

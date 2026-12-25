@@ -189,6 +189,7 @@ fn draw_tool_icon(
         AuxTab::Fractalstyler => icons::fractalstyler_tool(frame, center, color, clip),
         AuxTab::Problems => icons::problems_tool(frame, center, color, clip),
         AuxTab::Chat => icons::chat_tool(frame, center, color, clip),
+        AuxTab::LiveThemer => icons::livethemer_tool(frame, center, color, clip),
         AuxTab::Outline | AuxTab::Result(_) => {}
     }
 }
@@ -204,6 +205,7 @@ pub(crate) fn aux_label(app: &App, tab: AuxTab) -> std::borrow::Cow<'static, str
         AuxTab::Hungnotes => Cow::Borrowed("Hungnotes"),
         AuxTab::Fractalstyler => Cow::Borrowed("Fractalstyler"),
         AuxTab::Chat => Cow::Borrowed("Agent"),
+        AuxTab::LiveThemer => Cow::Borrowed(winc_i18n::t!("workspace-livethemer-title")),
         AuxTab::Problems => {
             let count = app.problems_total_count();
             if count > 0 {

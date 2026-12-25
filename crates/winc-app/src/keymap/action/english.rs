@@ -256,6 +256,7 @@ impl Action {
             ToggleFractalstyler => "Toggle Fractalstyler",
             ToggleProblems => "Toggle Problems",
             ToggleChat => "Toggle Agent Chat",
+            ToggleLiveThemer => "Toggle Live Themer",
             OklchLoadSelection => "OKLCH Lab: Load Color at Cursor",
             IncreaseFontSize => "Increase Font Size",
             DecreaseFontSize => "Decrease Font Size",

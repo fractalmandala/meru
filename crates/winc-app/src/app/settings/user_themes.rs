@@ -220,7 +220,7 @@ impl App {
     }
 
     /// 返回用户主题目录：配置文件所在目录下的 `themes`；没有配置文件时为 `None`。
-    pub(super) fn themes_dir(&self) -> Option<PathBuf> {
+    pub(in crate::app) fn themes_dir(&self) -> Option<PathBuf> {
         let config = self.store.config_path.as_deref()?;
         Some(config.parent()?.join("themes"))
     }

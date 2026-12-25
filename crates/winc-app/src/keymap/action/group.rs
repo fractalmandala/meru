@@ -237,6 +237,7 @@ impl Action {
             | ToggleFractalstyler
             | ToggleProblems
             | ToggleChat
+            | ToggleLiveThemer
             | OklchLoadSelection
             | IncreaseFontSize
             | DecreaseFontSize

@@ -36,13 +36,25 @@ pub(crate) enum ColorDrag {
     Alpha,
 }
 
+/// 取色器编辑的对象。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PickerTarget {
+    /// 编辑区文档 `doc` 中 `range` 处的颜色字面量，拖动时实时写回文档。
+    Editor {
+        /// 正在编辑的文档编号。
+        doc: DocumentId,
+        /// 当前颜色字面量在文档中的字符范围；实时修改后随之更新。
+        range: Range<usize>,
+    },
+    /// Live Themer 中的主题变量 `var`，拖动时改到现场配色上。
+    ThemeVar(crate::theme::VarId),
+}
+
 /// 取色器浮窗的状态。
 #[derive(Debug, Clone)]
 pub(crate) struct ColorPicker {
-    /// 正在编辑的文档编号。
-    pub doc: DocumentId,
-    /// 当前颜色字面量在文档中的字符范围；实时修改后随之更新。
-    pub range: Range<usize>,
+    /// 正在编辑的对象。
+    pub target: PickerTarget,
     /// 当前输出格式。
     pub format: ColorFormat,
     /// 色相（0.0..360.0）。
@@ -255,8 +267,10 @@ impl App {
         let font = Font::ui(self.fonts.ui_small);
         let tag_w = self.frame.fonts.measure(font, WIDEST_TAG).ceil() + 16.0;
         self.overlays.color_picker = Some(ColorPicker {
-            doc: hit.doc,
-            range,
+            target: PickerTarget::Editor {
+                doc: hit.doc,
+                range,
+            },
             format,
             h,
             s,
@@ -272,21 +286,59 @@ impl App {
         self.request_redraw();
     }
 
+    /// 为 Live Themer 的主题变量 `var` 打开取色器，色块矩形为 `anchor`。拖动时改到现场配色，
+    /// 不写文档；按 `Esc` 关闭时恢复打开前的颜色。
+    pub(in crate::app) fn open_theme_color_picker(
+        &mut self,
+        var: crate::theme::VarId,
+        color: cpui_render::Color,
+        anchor: Rect,
+    ) {
+        self.close_color_picker(false);
+        let byte = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let rgba = [byte(color.r), byte(color.g), byte(color.b), byte(color.a)];
+        let (h, s, v, alpha) = rgba_to_hsva(rgba);
+        let font = Font::ui(self.fonts.ui_small);
+        let tag_w = self.frame.fonts.measure(font, WIDEST_TAG).ceil() + 16.0;
+        self.tools.livethemer.picker_undo = Some((var, color));
+        self.overlays.color_picker = Some(ColorPicker {
+            target: PickerTarget::ThemeVar(var),
+            format: ColorFormat::Hex,
+            h,
+            s,
+            v,
+            alpha,
+            original: (rgba, ColorFormat::Hex),
+            original_text: format!("#{:02X}{:02X}{:02X}", rgba[0], rgba[1], rgba[2]),
+            tag_w,
+            anchor,
+            drag: None,
+            undo_grouped: false,
+        });
+        self.request_redraw();
+    }
+
     /// 关闭取色器浮窗；`revert` 为 `true` 且已改动时恢复打开前的原始色值与格式。
     pub(in crate::app) fn close_color_picker(&mut self, revert: bool) {
         let Some(picker) = self.overlays.color_picker.take() else {
             return;
         };
-        if picker.undo_grouped
-            && let Some(doc) = self.editor.document_mut(picker.doc)
-        {
-            doc.end_undo_group();
-        }
-        if revert
+        if let PickerTarget::Editor { doc, .. } = picker.target
             && picker.undo_grouped
-            && self.editor.active().is_some_and(|doc| doc.id == picker.doc)
+            && let Some(document) = self.editor.document_mut(doc)
         {
-            self.run(winc_editor::Command::Undo);
+            document.end_undo_group();
+        }
+        match picker.target {
+            PickerTarget::Editor { doc, .. }
+                if revert
+                    && picker.undo_grouped
+                    && self.editor.active().is_some_and(|active| active.id == doc) =>
+            {
+                self.run(winc_editor::Command::Undo);
+            }
+            PickerTarget::ThemeVar(_) => self.live_themer_picker_closed(revert),
+            _ => {}
         }
         self.request_redraw();
     }
@@ -371,17 +423,27 @@ impl App {
         }
     }
 
-    /// 将 `picker` 当前色值写回对应文档的字面量位置，并更新 `picker.range`。
+    /// 将 `picker` 当前色值写回正在编辑的对象：文档字面量实时改写，Live Themer 的变量改到
+    /// 现场配色上。
     fn write_color_picker(&mut self, picker: &mut ColorPicker) {
-        let Some(index) = self.editor.index_of(picker.doc) else {
+        if let PickerTarget::ThemeVar(var) = picker.target {
+            let [r, g, b, a] = picker.rgba();
+            let rgb = u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b);
+            let color = cpui_render::Color::hex(rgb).alpha(f32::from(a) / 255.0);
+            self.live_themer_apply(var, color);
+            return;
+        }
+        let (doc, start, end) = match picker.target {
+            PickerTarget::Editor { doc, ref range } => (doc, range.start, range.end),
+            PickerTarget::ThemeVar(_) => return,
+        };
+        let Some(index) = self.editor.index_of(doc) else {
             return;
         };
         if self.editor.active != Some(index) {
             return;
         }
         let text = picker.formatted();
-        let start = picker.range.start;
-        let end = picker.range.end;
         let Some(rope) = self.editor.documents[index].text().rope() else {
             return;
         };
@@ -398,9 +460,11 @@ impl App {
         self.editor.documents[index].selection = winc_core::Selection::new(start, end);
         self.run(winc_editor::Command::Insert(text.clone()));
         let new_end = start + text.chars().count();
-        picker.range = start..new_end;
-        if let Some(doc) = self.editor.document_mut(picker.doc) {
-            doc.selection = winc_core::Selection::new(new_end, new_end);
+        if let PickerTarget::Editor { range, .. } = &mut picker.target {
+            *range = start..new_end;
+        }
+        if let Some(document) = self.editor.document_mut(doc) {
+            document.selection = winc_core::Selection::new(new_end, new_end);
         }
     }
 }

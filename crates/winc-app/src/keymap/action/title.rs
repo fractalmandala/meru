@@ -264,6 +264,7 @@ impl Action {
             ToggleFractalstyler => t!("cmd-toggle-fractalstyler"),
             ToggleProblems => t!("cmd-toggle-problems"),
             ToggleChat => t!("cmd-toggle-chat"),
+            ToggleLiveThemer => t!("cmd-toggle-livethemer"),
             OklchLoadSelection => t!("cmd-oklch-load-selection"),
             IncreaseFontSize => t!("cmd-increase-font-size"),
             DecreaseFontSize => t!("cmd-decrease-font-size"),

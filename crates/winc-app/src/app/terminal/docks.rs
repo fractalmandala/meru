@@ -581,6 +581,9 @@ impl App {
             Some(crate::app::AuxTab::Chat) => {
                 self.set_focus(crate::app::tools::ToolKind::Chat.default_focus());
             }
+            Some(crate::app::AuxTab::LiveThemer) => {
+                self.set_focus(crate::app::tools::ToolKind::LiveThemer.default_focus());
+            }
             None => self.focus_terminal_dock(dock),
         }
     }

@@ -1011,3 +1011,17 @@ pub fn chat_tool(frame: &mut Frame<'_>, (cx, cy): (f32, f32), color: Color, clip
 pub fn problems_tool(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect) {
     warning(frame, center, color, clip);
 }
+
+/// Live Themer 状态栏图标：调色板——带缺口的圆盘加两个色点。
+pub fn livethemer_tool(frame: &mut Frame<'_>, (cx, cy): (f32, f32), color: Color, clip: Rect) {
+    let strokes = [
+        // 圆盘右侧留一个缺口（拇指孔），其余画满。
+        Stroke::Arc(cx, cy, 5.2, 0.9, PI * 2.0 - 0.9),
+        // 盘上两个色点。
+        Stroke::Arc(cx - 2.2, cy - 1.6, 0.9, 0.0, PI * 2.0),
+        Stroke::Arc(cx + 1.4, cy + 1.2, 0.9, 0.0, PI * 2.0),
+        // 缺口向内一小笔，认出调色板的轮廓。
+        Stroke::Line(cx + 5.2, cy, cx + 2.8, cy),
+    ];
+    frame.stroke(&strokes, STROKE, color, clip);
+}

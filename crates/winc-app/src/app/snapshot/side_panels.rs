@@ -138,6 +138,7 @@ fn tool_tabs_are_fixed_in_order_with_no_close_b15_b17() {
         app.aux_tabs_in(right),
         [
             AuxTab::Chat,
+            AuxTab::LiveThemer,
             AuxTab::Fractalstyler,
             AuxTab::Hungnotes,
             AuxTab::OklchLab
@@ -152,6 +153,7 @@ fn tool_tabs_are_fixed_in_order_with_no_close_b15_b17() {
         order,
         [
             AuxTab::Chat,
+            AuxTab::LiveThemer,
             AuxTab::Fractalstyler,
             AuxTab::Hungnotes,
             AuxTab::OklchLab
@@ -186,6 +188,9 @@ fn narrow_strip_shows_icons_only_b19() {
     let mut app = app_with(&dir, false);
     app.run_action(Action::ToggleRightPanel);
     let right = right_dock(&app);
+    // Live Themer is a sixth fixed tab. This check is about the five-tab strip fitting names,
+    // so the extra tab sits in the other panel for the measurement.
+    app.move_aux_tab(AuxTab::LiveThemer, false);
     // A wide right panel: every tool tab shows its icon and its name.
     app.terminal.width = 900.0;
     app.relayout();
@@ -331,6 +336,7 @@ fn right_shortcut_with_nothing_to_show_changes_nothing_b7() {
     app.config.terminal_enabled = Some(false);
     for tab in [
         AuxTab::Chat,
+        AuxTab::LiveThemer,
         AuxTab::Fractalstyler,
         AuxTab::Hungnotes,
         AuxTab::OklchLab,
@@ -422,6 +428,40 @@ fn fractalstyler_folder_and_pins_survive_a_restart_b26_b31() {
         gone.state.fractalstyler_dir.as_deref(),
         Some(styles.as_path())
     );
+}
+
+/// A terminal tab drops onto a panel that is showing a tool tab, and that terminal becomes
+/// the shown tab. Problems stays in the strip and can move back, like any other tool tab.
+#[test]
+fn terminal_tab_drops_onto_a_panel_showing_a_tool() {
+    let dir = sample_folder("side-panels-terminal-drop");
+    let mut app = app_with(&dir, false);
+    with_position(&mut app, true);
+    app.show_tool_tab(ToolKind::Problems);
+    super::terminal::show_terminal(&mut app, "");
+    let bottom = bottom_dock(&app);
+    let right = right_dock(&app);
+    assert_ne!(bottom, right);
+    if app.terminal.group_dock(app.terminal.group_at) != right {
+        app.move_terminal_to_other_dock();
+    }
+    paint(&mut app);
+    assert_eq!(app.terminal.group_dock(app.terminal.group_at), right);
+    assert_eq!(app.shown_aux_tab_in(bottom), Some(AuxTab::Problems));
+    let card = app.terminal_dock_card(bottom);
+    let point = (card.x + card.w / 2.0, card.y + card.h / 2.0);
+    let (drop, _) = app
+        .terminal_panel_drop_at(point, Some(app.terminal.group_at))
+        .expect("a terminal tab must drop onto the panel that shows Problems");
+    let id = app.terminal.tab().expect("terminal tab").id;
+    app.move_terminal_tab(id, drop);
+    assert_eq!(app.terminal.group_dock(app.terminal.group_at), bottom);
+    assert_eq!(app.shown_aux_tab_in(bottom), None);
+    assert!(app.aux_tabs_in(bottom).contains(&AuxTab::Problems));
+    app.move_aux_tab(AuxTab::Problems, true);
+    assert!(app.aux_tab_right(AuxTab::Problems));
+    app.move_aux_tab(AuxTab::Problems, false);
+    assert!(!app.aux_tab_right(AuxTab::Problems));
 }
 
 /// Repro (owner live check): wheel over a tool in the right dock must scroll it, as in the

@@ -518,4 +518,5 @@ cmd-toggle-hungnotes = 切换 Hungnotes 便签面板
 cmd-toggle-fractalstyler = 切换 Fractalstyler 样式面板
 cmd-toggle-problems = 切换问题面板
 cmd-toggle-chat = 切换 Agent 对话面板
+cmd-toggle-livethemer = 切换 Live Themer 改色面板
 cmd-oklch-load-selection = OKLCH Lab：读取光标处的颜色

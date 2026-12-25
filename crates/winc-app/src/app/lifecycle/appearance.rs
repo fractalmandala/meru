@@ -160,7 +160,7 @@ impl App {
         self.set_theme_palette(palette);
     }
 
-    fn set_theme_palette(&mut self, palette: Arc<Palette>) {
+    pub(in crate::app) fn set_theme_palette(&mut self, palette: Arc<Palette>) {
         self.palette = palette;
         // 系统标题栏的深浅。
         #[cfg(all(unix, not(target_os = "macos")))]

@@ -345,6 +345,8 @@ pub enum Action {
     ToggleProblems,
     /// 打开或关闭 Agent 对话面板。
     ToggleChat,
+    /// 打开或关闭 Live Themer 实时改色面板。
+    ToggleLiveThemer,
     /// 从当前编辑器选区或光标处读取颜色到 OKLCH Lab。
     OklchLoadSelection,
     IncreaseFontSize,

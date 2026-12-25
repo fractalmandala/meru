@@ -703,6 +703,9 @@ impl App {
             self.scroll.bars.exchange(&mut tab.scrollbars, &area);
         }
         let dock = self.terminal.group_dock(to);
+        // A tool tab and a terminal tab share one strip. Landing the terminal shows it, the same
+        // as clicking the terminal tab (the tool tab stays in the strip).
+        self.hide_aux_tab(dock);
         self.tidy_terminal_groups();
         self.reveal_terminal_dock(dock);
         self.set_dock_open(dock, true);
@@ -732,7 +735,9 @@ impl App {
         from: Option<usize>,
     ) -> Option<(GroupDrop, Rect)> {
         let dock = self.terminal_dock_at(x, y)?;
-        if self.overlay_covers(x, y) || self.shown_aux_tab_in(dock).is_some() {
+        // A panel showing a tool tab is still a drop target. Refusing it made the terminal tab
+        // (and Problems, the default bottom tab) feel unlike Notes, OKLCH, and Fractalstyler.
+        if self.overlay_covers(x, y) {
             return None;
         }
         let cards = self.terminal_group_cards();

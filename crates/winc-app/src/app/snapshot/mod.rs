@@ -26,6 +26,7 @@ mod editor;
 mod git;
 mod git_layout;
 mod input;
+mod livethemer;
 #[cfg(unix)]
 mod lsp;
 mod preview;
