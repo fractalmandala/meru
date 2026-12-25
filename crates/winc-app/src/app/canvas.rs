@@ -227,6 +227,12 @@ impl LiveState {
     }
 }
 
+/// A physical pointer position as logical points at `scale` (see `window_event`).
+fn to_logical(x: f32, y: f32, scale: f32) -> (f32, f32) {
+    let scale = if scale > 0.0 { scale } else { 1.0 };
+    (x / scale, y / scale)
+}
+
 /// Reads a message that the page posted; `None` for anything else.
 pub(crate) fn parse_message(text: &str) -> Option<PageMessage> {
     let json: serde_json::Value = serde_json::from_str(text).ok()?;
@@ -1622,8 +1628,12 @@ impl Canvas {
             WindowEvent::CursorMoved { position, .. } =>
             {
                 #[cfg(target_os = "macos")]
-                if self.native_window.is_some() {
-                    self.cursor = (position.x as f32, position.y as f32);
+                if let Some(open) = &self.native_window {
+                    // winit reports physical pixels; every rect the native UI hit-tests is
+                    // logical (the view draws at the logical size), so a Retina click would
+                    // otherwise land at twice its coordinates and miss everything.
+                    let scale = open.window.scale_factor() as f32;
+                    self.cursor = to_logical(position.x as f32, position.y as f32, scale);
                     let (x, y) = self.cursor;
                     if self.native_ui.drag_to(x, y) {
                         self.request_native_redraw();
@@ -2196,6 +2206,15 @@ mod tests {
             None
         );
         assert_eq!(parse_message(r#"{"type":"live-stop"}"#), None);
+    }
+
+    /// A Retina pointer position becomes logical points (owner live check: physical pixels
+    /// hit-tested against logical rects made every click in the native Canvas miss).
+    #[test]
+    fn physical_pointer_becomes_logical_points() {
+        assert_eq!(to_logical(1400.0, 800.0, 2.0), (700.0, 400.0));
+        assert_eq!(to_logical(700.0, 400.0, 1.0), (700.0, 400.0));
+        assert_eq!(to_logical(700.0, 400.0, 0.0), (700.0, 400.0));
     }
 
     /// Sprint 006b: the select/open/design/open-file messages parse, with their live target and
