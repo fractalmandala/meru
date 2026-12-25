@@ -551,3 +551,37 @@ fn browser_tab_loads_the_typed_address() {
     app.browser_navigate();
     assert_eq!(app.tools.browser.current_url, "http://localhost:3000");
 }
+
+/// Collapsing a group hides everything under it; the filter keeps only matches
+/// and their ancestors.
+#[test]
+fn notes_groups_collapse_and_filter() {
+    use crate::app::workspace::notes::NotesRow;
+
+    let dir = sample_folder("notes-collapse");
+    let mut app = app_with(&dir, false);
+    let folder = dir.join("branch");
+    app.notes.model = vec![
+        NotesRow::Group("Fdesign"),
+        NotesRow::Folder { title: "FDesign".into(), path: folder.clone(), depth: 1 },
+        NotesRow::File { name: "keep.md".into(), path: folder.join("keep.md"), depth: 2 },
+        NotesRow::File { name: "skip.md".into(), path: folder.join("skip.md"), depth: 2 },
+    ];
+    app.notes.rebuild_visible();
+    assert_eq!(app.notes.rows.len(), 4);
+    app.toggle_notes_row(0);
+    assert_eq!(app.notes.rows.len(), 1, "collapsed group shows only its header");
+    app.toggle_notes_row(0);
+    assert_eq!(app.notes.rows.len(), 4);
+    app.set_sidebar(true);
+    app.panels.sidebar.view = crate::layout::SidebarView::Notes;
+    shoot_if_asked(&mut app, "notes-tree");
+    app.notes.filter.set_text("keep");
+    app.notes.rebuild_visible();
+    let names: Vec<&str> = app.notes.rows.iter().map(|r| match r {
+        NotesRow::Group(g) => *g,
+        NotesRow::Folder { title, .. } => title.as_str(),
+        NotesRow::File { name, .. } => name.as_str(),
+    }).collect();
+    assert_eq!(names, ["Fdesign", "FDesign", "keep.md"], "{names:?}");
+}

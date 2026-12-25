@@ -156,11 +156,23 @@ impl App {
         }
         if button == MouseButton::Left
             && self.panels.sidebar.view == crate::layout::SidebarView::Notes
+            && self.notes_filter_rect().contains(x, y)
+        {
+            self.set_focus(Focus::NotesFilter);
+            let pos = self.notes.filter.view.position_at(x);
+            self.notes.filter.set_caret(pos, false);
+            return;
+        }
+        if button == MouseButton::Left
+            && self.panels.sidebar.view == crate::layout::SidebarView::Notes
             && let Some(index) = hit(&self.hits.notes, x, y)
             && let Some(row) = self.notes.rows.get(index).cloned()
         {
-            if let crate::app::workspace::notes::NotesRow::File { path, .. } = row {
-                self.open_path(&path);
+            match row {
+                crate::app::workspace::notes::NotesRow::File { path, .. } => {
+                    self.open_path(&path)
+                }
+                _ => self.toggle_notes_row(index),
             }
             return;
         }

@@ -62,6 +62,7 @@ impl App {
             Focus::SettingsSearch => Some(&mut self.settings.search),
             Focus::LogFilter => Some(&mut self.git.log.filter),
             Focus::TreeFilter => self.panels.tree.filter.as_mut(),
+            Focus::NotesFilter => Some(&mut self.notes.filter),
             Focus::LogBranchSearch => Some(&mut self.git.log.branch_filter),
             Focus::Dialog => self.overlays.form_dialog.as_mut().map(|d| match d.focus {
                 crate::layout::DialogPart::Second => &mut d.second,
@@ -123,6 +124,7 @@ impl App {
                 Focus::Setting => self.settings_live_font(),
                 Focus::LogFilter => self.log_filter_changed(),
                 Focus::TreeFilter => self.tree_filter_changed(),
+                Focus::NotesFilter => self.notes.rebuild_visible(),
                 Focus::LogBranchSearch => self.log_branch_search_changed(),
                 Focus::TerminalFind => self.terminal_find_changed(),
                 Focus::SettingsSearch => self.settings_search_changed(),

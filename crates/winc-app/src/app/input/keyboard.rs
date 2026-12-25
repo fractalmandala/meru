@@ -244,6 +244,7 @@ impl App {
             | Focus::PluginInput => {}
             Focus::Tree => self.on_key_tree(&event.logical_key),
             Focus::TreeFilter => self.on_key_tree_filter(event, &base, cmd),
+            Focus::NotesFilter => self.on_key_notes_filter(event, &base, cmd),
             Focus::GlobalQuery
             | Focus::GlobalReplace
             | Focus::GlobalInclude
