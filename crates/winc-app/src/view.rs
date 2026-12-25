@@ -26,6 +26,7 @@ use crate::layout::{drawn_scroll, drawn_scroll_line, scrollbar_thumb};
 use crate::theme::*;
 
 mod alert;
+pub(crate) mod canvas;
 mod card;
 mod controls;
 mod design;

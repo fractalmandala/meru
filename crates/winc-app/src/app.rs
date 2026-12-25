@@ -6,6 +6,12 @@
 
 pub(crate) mod animation;
 pub(crate) mod canvas;
+#[allow(
+    dead_code,
+    reason = "the lead wires the chat call site (sprint 007 piece B)"
+)]
+pub(crate) mod canvas_agent;
+pub(crate) mod canvas_ui;
 pub mod design;
 pub(crate) mod diff;
 pub(crate) mod editor;

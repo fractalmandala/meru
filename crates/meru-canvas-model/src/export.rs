@@ -609,7 +609,7 @@ impl Document {
         }
         let name = self.name.replace(['\n', '\r'], " ").replace("*/", "* /");
         let mut out = format!(
-            "/* {name} — exported from Sheet.\n * Each layer's own styles are under a class named after the layer.\n * Add those classes to your markup; they come after the authored rules so they win ties. */\n"
+            "/* {name} — exported from Meru Canvas.\n * Each layer's own styles are under a class named after the layer.\n * Add those classes to your markup; they come after the authored rules so they win ties. */\n"
         );
         for part in [authored, layers] {
             if !part.is_empty() {

@@ -9,6 +9,7 @@ pub mod branches;
 pub mod comments;
 pub mod frame_grids;
 pub mod repository;
+pub mod service;
 mod snapshots;
 
 use std::path::{Path, PathBuf};

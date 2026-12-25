@@ -818,7 +818,7 @@ impl Document {
         safe.push_str(&css[last..]);
         let has_css = !css.trim().is_empty();
 
-        let mut out = format!("<!-- {} — exported from Sheet. -->\n", comment(&self.name));
+        let mut out = format!("<!-- {} — exported from Meru Canvas. -->\n", comment(&self.name));
         if has_css || plays {
             out.push_str("<script>\n");
             if plays {

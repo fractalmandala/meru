@@ -46,6 +46,10 @@ impl Winc {
             doop_path,
             data_dir,
             by_project: slot.app.state.canvas_by_project.clone(),
+            // The native Meru Canvas (sprint 007): the project->design link and
+            // the database under Meru's data folder.
+            design_by_project: slot.app.state.canvas_design_by_project.clone(),
+            db_path: winc_config::meru_canvas_db_path(),
             frame: slot.app.state.canvas_window,
         }
     }
@@ -64,6 +68,15 @@ impl Winc {
         self.canvas.open(event_loop, project, look, setup);
         #[cfg(not(target_os = "macos"))]
         let _ = (event_loop, project, look, setup);
+        // A native Canvas load that created a design links it in state (B3).
+        if let Some((project, id)) = self.canvas.take_pending_link()
+            && let Some(key) = self.active_editor_key()
+            && let Some(app) = self.by_key(key)
+        {
+            app.update_state(move |state| {
+                state.canvas_design_by_project.insert(project, id);
+            });
+        }
         if self.canvas.is_open() {
             self.remember_canvas_window(true);
         }

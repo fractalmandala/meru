@@ -206,3 +206,115 @@ fn the_last_window_of_either_kind_quits() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Sprint 007 (B6–B11): the native Canvas window drawn off screen at two zooms
+/// in both modes. The card's blue must be present and grow with zoom; with
+/// `WINC_SNAPSHOT_DIR` set the frames are written there as PNGs.
+#[test]
+fn native_canvas_snapshots_at_two_zooms_in_both_modes() {
+    use crate::app::canvas_ui::{CanvasUi, sample_document};
+
+    let dir = std::env::var_os("WINC_SNAPSHOT_DIR").map(PathBuf::from);
+    let mut blue_by_zoom: std::collections::BTreeMap<String, usize> = Default::default();
+    for (label, dark, zoom) in [
+        ("dark-z05", true, 0.5),
+        ("dark-z15", true, 1.5),
+        ("light-z05", false, 0.5),
+        ("light-z15", false, 1.5),
+    ] {
+        let look = blank_app(dark).canvas_look();
+        assert_eq!(look.dark, dark);
+        let mut ui = CanvasUi::new();
+        ui.load_document(sample_document());
+        ui.camera.zoom = zoom;
+        ui.select(Some("card".to_owned()));
+        let mut renderer =
+            cpui_render::Renderer::offscreen(1000.0, 640.0, 1.0, look.bg).expect("renderer");
+        renderer.draw(|frame| crate::view::canvas::draw(&mut ui, &look, frame, (1000.0, 640.0)));
+        // The inspector recorded the field rects for the selected card (B9).
+        assert!(
+            ui.field_rects
+                .iter()
+                .any(|(f, _)| *f == crate::app::canvas_ui::InspectorField::W),
+            "{label}: W field drawn"
+        );
+        let snapshot = renderer.snapshot().expect("snapshot");
+        // Snapshot pixels are 0xAARRGGBB; the sample card is #3574f0.
+        let blue = snapshot
+            .pixels
+            .iter()
+            .filter(|&&px| px == 0xff35_74f0)
+            .count();
+        assert!(blue > 0, "{label}: the card is painted ({blue} blue px)");
+        blue_by_zoom.insert(label.to_owned(), blue);
+        if let Some(dir) = &dir {
+            std::fs::create_dir_all(dir).unwrap();
+            let path = dir.join(format!("native-canvas-{label}.png"));
+            super::write_png(&path, snapshot).unwrap();
+            eprintln!("{}", path.display());
+        }
+    }
+    for mode in ["dark", "light"] {
+        let small = blue_by_zoom[&format!("{mode}-z05")];
+        let big = blue_by_zoom[&format!("{mode}-z15")];
+        assert!(
+            big > small * 2,
+            "{mode}: zoom grows the card ({small} -> {big})"
+        );
+    }
+}
+
+/// Sprint 007 (B1–B4, B20): the native load creates and links one design per
+/// project in a temp database; a second load reuses it; a bogus link errors
+/// instead of silently creating a second design.
+#[test]
+fn native_canvas_creates_links_and_reuses_one_design_per_project() {
+    use crate::app::canvas::Canvas;
+    use std::collections::BTreeMap;
+
+    let dir = tempfile::tempdir().expect("temp db");
+    let project = dir.path().join("demo");
+    std::fs::create_dir_all(&project).unwrap();
+    let db = dir.path().join("canvas").join("canvas.db");
+
+    let mut canvas = Canvas::new(None);
+    let link =
+        canvas.load_native_for_test(Some(project.clone()), Some(db.clone()), BTreeMap::new());
+    let (linked_project, design_id) = link.expect("first open creates and links");
+    assert_eq!(linked_project, project);
+    assert!(!design_id.is_empty());
+    assert_eq!(
+        canvas.native_ui_for_test().design_id.as_deref(),
+        Some(design_id.as_str())
+    );
+
+    // Second open with the persisted link: same design, no new link.
+    let mut links = BTreeMap::new();
+    links.insert(project.clone(), design_id.clone());
+    let mut again = Canvas::new(None);
+    assert_eq!(
+        again.load_native_for_test(Some(project.clone()), Some(db.clone()), links),
+        None,
+        "second open reuses the linked design"
+    );
+    assert_eq!(
+        again.native_ui_for_test().design_id.as_deref(),
+        Some(design_id.as_str())
+    );
+
+    // A link to a missing design is an error state, not a new design (B20).
+    let mut bogus = BTreeMap::new();
+    bogus.insert(project.clone(), "design-gone".to_owned());
+    let mut broken = Canvas::new(None);
+    assert_eq!(
+        broken.load_native_for_test(Some(project.clone()), Some(db.clone()), bogus),
+        None
+    );
+    let ui = broken.native_ui_for_test();
+    assert!(
+        ui.error.is_some(),
+        "missing design shows its error: {:?}",
+        ui.error
+    );
+    assert!(ui.retry_rect.is_none() || ui.document.is_none());
+}

@@ -974,7 +974,7 @@ impl Document {
             css.insert_str(0, ":where(body){margin:0}");
         }
         let mut out = format!(
-            "// {} — exported from Sheet.\n",
+            "// {} — exported from Meru Canvas.\n",
             self.name.replace(['\n', '\r', '\u{2028}', '\u{2029}'], " ")
         );
         if lang == Lang::Tsx && !defs.is_empty() {

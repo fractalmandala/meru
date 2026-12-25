@@ -686,6 +686,14 @@ struct CanvasWindow {
     view: crate::macos::DesignWebView,
 }
 
+/// The native Meru Canvas window itself (sprint 007): a `winit` window drawn
+/// by a CPUI renderer, no web view. The parked webview window above stays.
+#[cfg(target_os = "macos")]
+struct NativeCanvasWindow {
+    window: Arc<Window>,
+    renderer: cpui_render::Renderer,
+}
+
 /// What [`Canvas`] needs from the code windows to open or reopen.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Setup {
@@ -693,8 +701,12 @@ pub(crate) struct Setup {
     pub doop_path: Option<PathBuf>,
     /// The canvas data folder: `doop` next to Meru's state file (B18).
     pub data_dir: Option<PathBuf>,
-    /// The project canvases remembered in the state file (B14).
+    /// The project canvases remembered in the state file (B14). Parked web canvas.
     pub by_project: std::collections::BTreeMap<PathBuf, String>,
+    /// The project designs remembered in the state file (`canvasDesignByProject`).
+    pub design_by_project: std::collections::BTreeMap<PathBuf, String>,
+    /// The Meru Canvas database file (`canvas/canvas.db` next to `state.json`).
+    pub db_path: Option<PathBuf>,
     /// Where the window was last (B9).
     pub frame: Option<WindowFrame>,
 }
@@ -745,6 +757,19 @@ pub(crate) struct Canvas {
     /// Test only: the window counts as open (tests have no window).
     #[cfg(test)]
     open_for_test: bool,
+    /// Native CPUI mode (sprint 007): `Canvas: Open` shows this, not the webview.
+    /// The webview path remains behind this flag, unextended.
+    native: bool,
+    /// The native window's state (document, camera, selection, inspector).
+    native_ui: crate::app::canvas_ui::CanvasUi,
+    #[cfg(target_os = "macos")]
+    native_window: Option<NativeCanvasWindow>,
+    /// A design link created by the native load, for `winc` to persist in state.
+    pending_link: Option<(PathBuf, String)>,
+    /// The last cursor position in the window (logical pixels).
+    cursor: (f32, f32),
+    /// The last modifier state reported by winit.
+    mods: winit::keyboard::ModifiersState,
 }
 
 impl Canvas {
@@ -771,6 +796,13 @@ impl Canvas {
             live_waiting: false,
             #[cfg(test)]
             open_for_test: false,
+            native: true,
+            native_ui: crate::app::canvas_ui::CanvasUi::new(),
+            #[cfg(target_os = "macos")]
+            native_window: None,
+            pending_link: None,
+            cursor: (0.0, 0.0),
+            mods: winit::keyboard::ModifiersState::empty(),
         }
     }
 
@@ -792,7 +824,7 @@ impl Canvas {
             return true;
         }
         #[cfg(target_os = "macos")]
-        return self.window.is_some();
+        return self.window.is_some() || self.native_window.is_some();
         #[cfg(not(target_os = "macos"))]
         false
     }
@@ -815,6 +847,10 @@ impl Canvas {
     /// The `winit` id of the canvas window.
     pub(crate) fn window_id(&self) -> Option<WindowId> {
         #[cfg(target_os = "macos")]
+        if let Some(native) = &self.native_window {
+            return Some(native.window.id());
+        }
+        #[cfg(target_os = "macos")]
         return self.window.as_ref().map(|w| w.window.id());
         #[cfg(not(target_os = "macos"))]
         None
@@ -828,6 +864,26 @@ impl Canvas {
 
     /// Takes the window's size and place now; not while it is minimized or full screen.
     fn note_frame(&mut self) {
+        #[cfg(target_os = "macos")]
+        if self.window.is_none()
+            && let Some(open) = &self.native_window
+        {
+            let window = &open.window;
+            if window.is_minimized() == Some(true) || window.fullscreen().is_some() {
+                return;
+            }
+            let scale = window.scale_factor();
+            let size = window.inner_size().to_logical::<f64>(scale);
+            let at = window.outer_position().ok();
+            self.frame = Some(WindowFrame {
+                position: at.map(|at| (f64::from(at.x), f64::from(at.y))),
+                width: size.width,
+                height: size.height,
+                scale,
+                maximized: window.is_maximized(),
+            });
+            return;
+        }
         #[cfg(target_os = "macos")]
         if let Some(open) = &self.window {
             let window = &open.window;
@@ -857,6 +913,10 @@ impl Canvas {
         look: Look,
         setup: Setup,
     ) {
+        if self.native {
+            self.open_native(event_loop, project, look, setup);
+            return;
+        }
         if self.window.is_none() {
             self.frame = self.frame.or(setup.frame);
         }
@@ -883,6 +943,215 @@ impl Canvas {
             }
         }
         self.raise();
+    }
+
+    /// Opens the native CPUI Canvas window (sprint 007): the project's design
+    /// from the Canvas database, created and linked on first open. No server,
+    /// no web view (B12). A load failure stays in `native_ui.error` for the
+    /// Retry button (B20); a new link waits in `pending_link` for `winc`.
+    #[cfg(target_os = "macos")]
+    fn open_native(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        project: Option<PathBuf>,
+        look: Look,
+        setup: Setup,
+    ) {
+        if self.native_window.is_none() && self.window.is_none() {
+            self.frame = self.frame.or(setup.frame);
+        }
+        let known = std::mem::take(&mut self.setup.design_by_project);
+        self.setup = setup;
+        self.setup.design_by_project.extend(known);
+        self.project = project;
+        self.look = Some(look);
+        if self.native_window.is_none() && !self.create_native_window(event_loop, &look) {
+            return;
+        }
+        if let Some(open) = &self.native_window {
+            open.window
+                .set_title(&window_title(self.project.as_deref()));
+        }
+        self.load_native_design();
+        self.raise();
+        self.request_native_redraw();
+    }
+
+    /// (Re)loads the current project's design into `native_ui`.
+    fn load_native_design(&mut self) {
+        let (Some(project), Some(db_path)) = (self.project.clone(), self.setup.db_path.clone())
+        else {
+            return;
+        };
+        let mut links = self.setup.design_by_project.clone();
+        match self.native_ui.load(&project, &db_path, &mut links) {
+            Ok(Some(link)) => {
+                self.setup
+                    .design_by_project
+                    .insert(link.0.clone(), link.1.clone());
+                self.pending_link = Some(link);
+            }
+            Ok(None) => self.setup.design_by_project = links,
+            Err(message) => eprintln!("meru: the Canvas design did not load: {message}"),
+        }
+    }
+
+    /// The design link created by the last native load, if any (persisted by `winc`).
+    pub(crate) fn take_pending_link(&mut self) -> Option<(PathBuf, String)> {
+        self.pending_link.take()
+    }
+
+    /// Makes the native window; `false` when it cannot be made.
+    #[cfg(target_os = "macos")]
+    fn create_native_window(&mut self, event_loop: &ActiveEventLoop, look: &Look) -> bool {
+        use super::lifecycle::placement::{
+            DEFAULT_HEIGHT, DEFAULT_WIDTH, place, place_default, screens, window_position,
+        };
+        use winit::dpi::LogicalSize;
+        use winit::platform::macos::WindowAttributesExtMacOS;
+
+        let screens = screens(event_loop);
+        let placed = self
+            .frame
+            .map_or_else(|| place_default(&screens), |f| place(&f, &screens));
+        let (width, height) = if self.frame.is_some() {
+            (placed.width, placed.height)
+        } else {
+            (
+                DEFAULT_WIDTH.min(placed.width),
+                DEFAULT_HEIGHT.min(placed.height),
+            )
+        };
+        let theme = if look.dark {
+            winit::window::Theme::Dark
+        } else {
+            winit::window::Theme::Light
+        };
+        let mut attributes = Window::default_attributes()
+            .with_title(window_title(self.project.as_deref()))
+            .with_inner_size(LogicalSize::new(width, height))
+            .with_min_inner_size(LogicalSize::new(640.0, 420.0))
+            .with_theme(Some(theme))
+            .with_visible(false)
+            .with_titlebar_transparent(true);
+        if let (Some(frame), Some(at)) = (self.frame, placed.position) {
+            attributes = attributes
+                .with_position(window_position(at, frame.scale))
+                .with_maximized(frame.maximized);
+        }
+        let window = match event_loop.create_window(attributes) {
+            Ok(window) => Arc::new(window),
+            Err(e) => {
+                eprintln!("meru: the canvas window could not be made: {e}");
+                return false;
+            }
+        };
+        crate::macos::style_canvas_window(&window, rgb(look.bg));
+        let renderer = match cpui_render::Renderer::new(
+            window.clone(),
+            look.bg,
+            &cpui_render::FontSet::default(),
+        ) {
+            Ok(renderer) => renderer,
+            Err(e) => {
+                eprintln!("meru: the canvas window's renderer could not start: {e}");
+                return false;
+            }
+        };
+        self.native_window = Some(NativeCanvasWindow { window, renderer });
+        true
+    }
+
+    /// Asks winit for another native frame.
+    #[cfg(target_os = "macos")]
+    fn request_native_redraw(&self) {
+        if let Some(open) = &self.native_window {
+            open.window.request_redraw();
+        }
+    }
+
+    /// Draws one native frame.
+    #[cfg(target_os = "macos")]
+    fn draw_native(&mut self) {
+        let Some(mut native) = self.native_window.take() else {
+            return;
+        };
+        let look = self.look.unwrap_or(FALLBACK);
+        let scale = native.window.scale_factor();
+        let size = native.window.inner_size().to_logical::<f32>(scale);
+        native.renderer.draw(|frame| {
+            crate::view::canvas::draw(
+                &mut self.native_ui,
+                &look,
+                frame,
+                (size.width.max(1.0), size.height.max(1.0)),
+            )
+        });
+        self.native_window = Some(native);
+    }
+
+    /// Forwards a keyboard event to the native UI: space pans, ⌘Z undoes,
+    /// ⌘W closes here, typing goes to the focused inspector field.
+    fn native_key(&mut self, event: &winit::event::KeyEvent) {
+        use crate::app::canvas_ui::CanvasKey;
+        use winit::event::ElementState;
+        use winit::keyboard::{Key, ModifiersState, NamedKey};
+        let pressed = event.state == ElementState::Pressed;
+        let command = self.mods.contains(ModifiersState::SUPER)
+            || self.mods.contains(ModifiersState::CONTROL);
+        match &event.logical_key {
+            Key::Named(NamedKey::Space) => {
+                if self.native_ui.focused_field.is_none() {
+                    self.native_ui.set_space(pressed);
+                }
+            }
+            Key::Named(NamedKey::Enter) if pressed => {
+                self.native_ui.key(CanvasKey::Enter);
+            }
+            Key::Named(NamedKey::Backspace) if pressed => {
+                self.native_ui.key(CanvasKey::Backspace);
+            }
+            Key::Named(NamedKey::Escape) if pressed => {
+                self.native_ui.key(CanvasKey::Escape);
+            }
+            Key::Character(text) if pressed => {
+                if command {
+                    let shift = self.mods.contains(ModifiersState::SHIFT);
+                    match text.as_str() {
+                        "z" if shift => {
+                            self.native_ui.key(CanvasKey::Redo);
+                        }
+                        "z" => {
+                            self.native_ui.key(CanvasKey::Undo);
+                        }
+                        "+" | "=" => {
+                            self.native_ui.key(CanvasKey::Char('+'));
+                        }
+                        "-" => {
+                            self.native_ui.key(CanvasKey::Char('-'));
+                        }
+                        "0" => {
+                            self.native_ui.key(CanvasKey::Char('0'));
+                        }
+                        _ => {}
+                    }
+                } else if self.native_ui.focused_field.is_some()
+                    && let Some(text) = &event.text
+                {
+                    for c in text.chars() {
+                        if c == '\n' || c == '\r' {
+                            self.native_ui.key(CanvasKey::Enter);
+                        } else {
+                            self.native_ui.key(CanvasKey::Char(c));
+                        }
+                    }
+                } else if text.chars().count() == 1 {
+                    let c = text.chars().next().expect("one char");
+                    self.native_ui.key(CanvasKey::Char(c));
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Makes the window; `false` when it cannot be made.
@@ -960,6 +1229,13 @@ impl Canvas {
     /// Brings the canvas window to the front with the keyboard in the page.
     #[cfg(target_os = "macos")]
     pub(crate) fn raise(&mut self) {
+        if let Some(open) = &self.native_window {
+            open.window.set_visible(true);
+            open.window.set_minimized(false);
+            open.window.focus_window();
+            self.request_native_redraw();
+            return;
+        }
         if let Some(open) = &self.window {
             open.window.set_visible(true);
             open.window.set_minimized(false);
@@ -1223,6 +1499,18 @@ impl Canvas {
             open.window.set_theme(Some(theme));
             crate::macos::style_canvas_window(&open.window, rgb(look.bg));
         }
+        #[cfg(target_os = "macos")]
+        if let Some(open) = &mut self.native_window {
+            let theme = if look.dark {
+                winit::window::Theme::Dark
+            } else {
+                winit::window::Theme::Light
+            };
+            open.window.set_theme(Some(theme));
+            crate::macos::style_canvas_window(&open.window, rgb(look.bg));
+            open.renderer.invalidate();
+            open.window.request_redraw();
+        }
         if let Some(Shown::Page(page)) = self.shown.clone() {
             self.load_page(&page);
         }
@@ -1281,6 +1569,14 @@ impl Canvas {
         self.live_sent = Some(state);
     }
 
+    /// Whether the native CPUI window is the one shown.
+    fn native_shown(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        return self.native_window.is_some();
+        #[cfg(not(target_os = "macos"))]
+        false
+    }
+
     /// A window event of the canvas window; returns `true` when the window was closed.
     pub(crate) fn window_event(&mut self, event: &winit::event::WindowEvent) -> bool {
         use winit::event::WindowEvent;
@@ -1297,7 +1593,94 @@ impl Canvas {
                     open.view.focus(&open.window);
                 }
             }
-            WindowEvent::Moved(_) | WindowEvent::Resized(_) => self.note_frame(),
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                self.note_frame();
+                #[cfg(target_os = "macos")]
+                if self.native_window.is_some() {
+                    if let Some(mut native) = self.native_window.take() {
+                        native.renderer.resize();
+                        self.native_window = Some(native);
+                    }
+                    self.request_native_redraw();
+                }
+            }
+            WindowEvent::ModifiersChanged(mods) => {
+                self.mods = mods.state();
+            }
+            WindowEvent::CursorMoved { position, .. } =>
+            {
+                #[cfg(target_os = "macos")]
+                if self.native_window.is_some() {
+                    self.cursor = (position.x as f32, position.y as f32);
+                    let (x, y) = self.cursor;
+                    if self.native_ui.drag_to(x, y) {
+                        self.request_native_redraw();
+                    }
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } if self.native => {
+                #[cfg(target_os = "macos")]
+                if self.native_window.is_some() {
+                    use winit::event::{ElementState, MouseButton};
+                    let (x, y) = self.cursor;
+                    if *button == MouseButton::Left {
+                        match state {
+                            ElementState::Pressed => {
+                                self.native_ui.press(x, y);
+                                if self.native_ui.take_retry() {
+                                    self.load_native_design();
+                                }
+                            }
+                            ElementState::Released => {
+                                self.native_ui.release();
+                            }
+                        }
+                        self.request_native_redraw();
+                    }
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } =>
+            {
+                #[cfg(target_os = "macos")]
+                if self.native_window.is_some() {
+                    use winit::event::MouseScrollDelta;
+                    let amount = match delta {
+                        MouseScrollDelta::LineDelta(_, y) => *y,
+                        MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
+                    };
+                    let (x, y) = self.cursor;
+                    if self.native_ui.wheel(x, y, amount) {
+                        self.request_native_redraw();
+                    }
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                // ⌘W closes the native Canvas window (the webview routed it to `winc`).
+                {
+                    use winit::event::ElementState;
+                    use winit::keyboard::{Key, ModifiersState};
+                    let command = self.mods.contains(ModifiersState::SUPER)
+                        || self.mods.contains(ModifiersState::CONTROL);
+                    let cmd_w = command
+                        && event.state == ElementState::Pressed
+                        && matches!(&event.logical_key, Key::Character(c) if c.as_str() == "w");
+                    if cmd_w && self.native {
+                        self.close();
+                        return true;
+                    }
+                }
+                #[cfg(target_os = "macos")]
+                if self.native_window.is_some() {
+                    self.native_key(event);
+                    self.request_native_redraw();
+                }
+                #[cfg(not(target_os = "macos"))]
+                let _ = event;
+            }
+            WindowEvent::RedrawRequested if self.native_shown() => {
+                #[cfg(target_os = "macos")]
+                self.draw_native();
+            }
             _ => {}
         }
         false
@@ -1311,6 +1694,12 @@ impl Canvas {
         if let Some(open) = self.window.take() {
             open.window.set_visible(false);
             drop(open.view);
+            drop(open.window);
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(open) = self.native_window.take() {
+            open.window.set_visible(false);
+            drop(open.renderer);
             drop(open.window);
         }
         #[cfg(test)]
@@ -1329,6 +1718,10 @@ impl Canvas {
     pub(crate) fn hide(&mut self) {
         #[cfg(target_os = "macos")]
         if let Some(open) = &self.window {
+            open.window.set_visible(false);
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(open) = &self.native_window {
             open.window.set_visible(false);
         }
     }
@@ -1385,6 +1778,26 @@ impl Canvas {
     /// Test only: the live state last given to the page.
     pub(crate) fn live_sent_for_test(&self) -> Option<&LiveState> {
         self.live_sent.as_ref()
+    }
+
+    /// Test only: the native UI state.
+    pub(crate) fn native_ui_for_test(&mut self) -> &mut crate::app::canvas_ui::CanvasUi {
+        &mut self.native_ui
+    }
+
+    /// Test only: loads a project's design into the native UI (no window),
+    /// returning the new link to persist, if this load created it.
+    pub(crate) fn load_native_for_test(
+        &mut self,
+        project: Option<PathBuf>,
+        db_path: Option<PathBuf>,
+        links: std::collections::BTreeMap<PathBuf, String>,
+    ) -> Option<(PathBuf, String)> {
+        self.project = project;
+        self.setup.db_path = db_path;
+        self.setup.design_by_project = links;
+        self.load_native_design();
+        self.take_pending_link()
     }
 }
 
