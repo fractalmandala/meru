@@ -3,7 +3,7 @@ title: Select and edit a live frame through Meru
 type: spec
 sprint: "006b"
 backlog: X-03
-status: draft
+status: approved
 created: 2026-12-24
 updated: 2026-12-25
 ---
@@ -53,6 +53,7 @@ This sprint uses the terms of sprint 006a: live frame, static frame, design sess
 16. A component frame has a visible text field for the default text of the component (the content that the harness gives it when no children are passed). The field is in the frame's inspector. Typing in it re-renders every frame of that component. Empty means the component name, as today.
 17. When a component frame is selected, or created, its `.svelte` file opens in the code window (in a tab, without taking the focus from the canvas). When a page frame is selected, its route file (`+page.svelte`) opens the same way.
 18. A live frame has an always visible switch for its size, with the choices Natural, 1280, 768, 390 and Custom (the current size is kept). Changing the switch resizes the frame at once. Natural is the size of the component with the harness margin. Custom is the size the user drags to. The switch is in the frame's inspector and in the frame's title bar.
+19. The picker makes it clear that a row must be picked. The width choices sit inside their section and do not look like actions, and clicking a width alone never closes the picker or makes a frame. A hint line above the lists says "Pick a page or component after choosing a width".
 
 ## Technicals
 
@@ -75,7 +76,13 @@ Paths in Meru (`apps/meru`) at commit `25a8300` (and sprint 006a when it lands),
 - The wheel over a selected live frame goes to the iframe's page (B4): send `{ __surface: true, cmd: 'scrollTo', y }` or let the page scroll natively.
 - Frame menu: Interact (check mark, per frame, not saved) and Open in Design view, which posts `{ type: 'live-design', live }`. Reload posts nothing to Meru; it reloads the iframe to the target.
 
-#### 2. Meru: the link (in `crates/winc-app`)
+#### 3. Part C: the text field, the open file, and the size switch
+
+- Text field (B16): a live component frame's marker gains an optional `data-meru-text` attribute. The harness address for a component is `__taksha/harness?file=<file>&text=<encoded>` when it is set. `engine/harness/index.ts` reads `text` from its own URL and, when it is set and not empty, uses it as the default `children` instead of the component name. The inspector of a live component frame shows a "Default text" field; typing in it writes the marker's `data-meru-text` and reloads the frame. Empty means the component name (today's behavior).
+- Open file (B17): when a live frame is selected or created, the page posts `{ type: 'live-open-file', live }` (no reference). Meru opens the target file in a code-window tab without raising it or taking the focus from the canvas.
+- Size switch (B18): the inspector and the title bar of a live frame show the size switch. It writes the frame's width and height and the marker's `data-meru-width` (`natural` → the chosen number, Custom → `fitted`), through the same frame edit path as the natural-size fit.
+
+#### 4. Meru: the link (in `crates/winc-app`)
 
 - `src/app/canvas.rs`: `PageMessage` gets `LiveSelect`, `LiveOpen`, `LiveDesign`. `accepts` takes them only from the main frame with the server origin (B14). `Canvas::event` returns `Followup::Live(LiveRequest)`.
 - New file `src/app/design/live.rs`:
@@ -100,6 +107,9 @@ No test uses mocks. Engine tests run the real daemon and the real `vite dev` of 
 | B3, B11, B12 | Doop browser test: Interact has a check mark, is off for a new frame, is not saved, and sends `setTool`. Open in Design view posts `live-design`. |
 | B14, B9 | Rust tests in `app/canvas.rs`: the new messages parse, `accepts` refuses them from an inner frame and from another origin, and a reference outside the Svelte project does nothing. `cargo test -p winc-app --lib canvas`. |
 | B5, B7, B8, B12 | Rust tests in `app/design/live.rs`: `canvas_select` sets Design mode, the breakpoint (1280, 768, 390, and Fit for 500), the route or the component, `selected_ref`, and an `inspect.at` request. The pending select goes out on `ready` of that target. `canvas_open` opens the file at the line. `cargo test -p winc-app --lib design`. |
+| B16, B18 | Doop browser test: the "Default text" field rewrites the marker and reloads the frame, and the harness shows the custom text (real engine, real harness). The size switch resizes the frame and writes `data-meru-width`. |
+| B17 | Rust test: `live-open-file` opens the target file in a code-window tab without focus. |
+| B19 | Doop test: clicking a width does not close the picker or make a frame; the hint line is present. |
 | B1 to B15, end to end | Automated WebKit check (described above) and the live check in the product part. |
 | All | The checks of the program README for `engine/` and for `crates/winc-app`, and in `apps/doop`: `bun run typecheck`, `bun run lint`, `bun run build`, the new and changed test files, and `tests/meru*.server.test.ts`. |
 
