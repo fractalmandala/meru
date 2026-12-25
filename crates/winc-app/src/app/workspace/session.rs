@@ -419,6 +419,9 @@ impl App {
             session.as_ref().is_some_and(|s| s.outline_open),
             session.as_ref().map_or(0.0, |s| s.outline_height),
         );
+        self.panels
+            .timeline
+            .restore(session.as_ref().is_some_and(|s| s.timeline_open));
         self.restore_aux_session(session.as_ref().and_then(|s| s.aux.as_ref()));
         let run = session
             .as_ref()
@@ -717,6 +720,7 @@ impl App {
         let sidebar_hidden = !self.panels.sidebar.visible;
         let outline_open = self.panels.outline.open;
         let outline_height = self.panels.outline.height;
+        let timeline_open = self.panels.timeline.open;
         let locked = (self.editor.documents.iter()).filter(|doc| doc.is_locked());
         let readonly = locked.filter_map(|doc| doc.path.clone()).collect();
         let readonly_all = self.editor.all_locked();
@@ -770,6 +774,7 @@ impl App {
                 sidebar_hidden,
                 outline_open,
                 outline_height,
+                timeline_open,
                 window,
                 panes,
                 repositories,

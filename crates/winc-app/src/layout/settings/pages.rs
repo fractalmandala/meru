@@ -28,8 +28,8 @@ pub enum SettingsPage {
     Terminal,
     /// 远程：SSH 远程的选项；模块关闭时不列出。
     Remote,
-    /// AI：模型服务的地址、密钥、接口协议、调用的模型和超时时间。
-    Ai,
+    /// Pi：代理面板读取的 pi-chat.json，程序、模型、权限和会话行为。
+    Pi,
     /// 模块：可选模块的开关。
     Modules,
     /// 快捷键：只列出键位，不含设置项，整页由 [`KeysLayout`] 单独布局。
@@ -63,7 +63,7 @@ impl SettingsPage {
         SettingsPage::Terminal,
         SettingsPage::Remote,
         SettingsPage::Plugins,
-        SettingsPage::Ai,
+        SettingsPage::Pi,
         SettingsPage::Modules,
         SettingsPage::Keys,
         SettingsPage::About,
@@ -95,7 +95,7 @@ impl SettingsPage {
             SettingsPage::Git => t!("settings-page-git"),
             SettingsPage::Terminal => t!("settings-page-terminal"),
             SettingsPage::Remote => t!("settings-page-remote"),
-            SettingsPage::Ai => t!("settings-page-ai"),
+            SettingsPage::Pi => t!("settings-page-pi"),
             SettingsPage::Modules => t!("settings-page-modules"),
             SettingsPage::Keys => t!("settings-page-keys"),
             SettingsPage::About => t!("settings-page-about"),
@@ -429,6 +429,7 @@ impl SettingsPage {
                         vec![
                             S::GitStagingArea,
                             S::GitConfirmCommitAll,
+                            S::GitGenerateCommitMessage,
                             S::GitTree,
                             S::GitLineCounts,
                             S::GitCommitHistory,
@@ -466,32 +467,23 @@ impl SettingsPage {
                 }
                 groups
             }
-            SettingsPage::Ai => {
-                let headers = listed.ai_headers.iter().map(|&name| S::AiHeader(name));
-                vec![
-                    group(
-                        t!("settings-group-features"),
-                        vec![S::GitGenerateCommitMessage, S::AiCommitPrompt],
-                    ),
-                    group(
-                        t!("settings-group-api"),
-                        vec![
-                            S::AiBaseUrl,
-                            S::AiApiKey,
-                            S::AiProtocol,
-                            S::AiModel,
-                            S::AiReasoningEffort,
-                            S::AiTimeout,
-                            S::AiVerifyCertificate,
-                        ],
-                    ),
-                    // 与语言服务器页相同：没有请求头时只有「添加请求头…」。
-                    group(
-                        t!("settings-group-ai-headers"),
-                        headers.chain([S::AddAiHeader]).collect(),
-                    ),
-                ]
-            }
+            SettingsPage::Pi => vec![
+                group(
+                    t!("settings-group-pi-agent"),
+                    vec![S::PiBinary, S::PiProvider, S::PiModel, S::PiThinking],
+                ),
+                group(t!("settings-group-pi-access"), vec![S::PiAccess]),
+                group(
+                    t!("settings-group-pi-session"),
+                    vec![
+                        S::PiAutoCompaction,
+                        S::PiAutoRetry,
+                        S::PiAutoTitles,
+                        S::PiEnter,
+                        S::PiFollowUp,
+                    ],
+                ),
+            ],
             SettingsPage::Remote => {
                 let remote_env = listed.remote_env.iter().map(|&name| S::RemoteEnv(name));
                 let mut sections = vec![
@@ -770,17 +762,17 @@ impl Setting {
             | S::GitTrustAllRepositories
             | S::GitTrustedRepo(_)
             | S::GitClearTrustedRepos => SettingsPage::Git,
-            S::GitGenerateCommitMessage
-            | S::AiBaseUrl
-            | S::AiApiKey
-            | S::AiProtocol
-            | S::AiModel
-            | S::AiReasoningEffort
-            | S::AiCommitPrompt
-            | S::AiTimeout
-            | S::AiVerifyCertificate
-            | S::AiHeader(_)
-            | S::AddAiHeader => SettingsPage::Ai,
+            S::GitGenerateCommitMessage => SettingsPage::Git,
+            S::PiBinary
+            | S::PiProvider
+            | S::PiModel
+            | S::PiThinking
+            | S::PiAccess
+            | S::PiAutoCompaction
+            | S::PiAutoRetry
+            | S::PiAutoTitles
+            | S::PiEnter
+            | S::PiFollowUp => SettingsPage::Pi,
             S::ExplorerMenu | S::FileAssociations => SettingsPage::General,
             S::OpenConfig | S::ExportSettings | S::ImportSettings => SettingsPage::General,
             S::InstallPlugin

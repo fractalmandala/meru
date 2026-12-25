@@ -268,9 +268,13 @@ impl App {
             MenuTarget::PullMode => (0..winc_config::PullMode::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::PullMode(i), true))
                 .collect(),
-            MenuTarget::AiProtocol => (0..winc_config::AiProtocol::ALL.len())
-                .map(|i| MenuEntry::Item(MenuCommand::AiProtocol(i), true))
-                .collect(),
+            MenuTarget::PiChoice(Setting::PiThinking) => {
+                crate::app::settings::pi::pi_thinking_menu()
+            }
+            MenuTarget::PiChoice(Setting::PiAccess) => crate::app::settings::pi::pi_access_menu(),
+            MenuTarget::PiChoice(Setting::PiEnter) => crate::app::settings::pi::pi_enter_menu(),
+            MenuTarget::PiChoice(Setting::PiFollowUp) => crate::app::settings::pi::pi_follow_menu(),
+            MenuTarget::PiChoice(_) => Vec::new(),
             MenuTarget::LogPlacement => (0..winc_config::LogPlacement::ALL.len())
                 .map(|i| MenuEntry::Item(MenuCommand::LogPlacement(i), true))
                 .collect(),
@@ -303,7 +307,6 @@ impl App {
                 .collect(),
             MenuTarget::Zoom => zoom_menu(),
             MenuTarget::BackgroundImage => background_menu(),
-            MenuTarget::CommitPrompt => commit_prompt_menu(self.settings.custom_commit_prompt),
             MenuTarget::BackgroundFit => background_fit_menu(),
             MenuTarget::TextWidth => text_width_menu(),
             MenuTarget::SplitPreviewPosition => (winc_config::SplitPosition::ALL.into_iter())
@@ -1251,7 +1254,7 @@ impl App {
                 | MenuTarget::OpenWorktree
                 | MenuTarget::PullMode
                 | MenuTarget::StartupView
-                | MenuTarget::AiProtocol
+                | MenuTarget::PiChoice(_)
                 | MenuTarget::Proxy
                 | MenuTarget::LogPlacement
                 | MenuTarget::DropFolder
@@ -1263,7 +1266,6 @@ impl App {
                 | MenuTarget::SmoothCaret
                 | MenuTarget::Zoom
                 | MenuTarget::BackgroundImage
-                | MenuTarget::CommitPrompt
                 | MenuTarget::BackgroundFit
                 | MenuTarget::TextWidth
                 | MenuTarget::SplitPreviewPosition
@@ -1288,7 +1290,7 @@ impl App {
             MenuTarget::OpenWorktree => Some(Setting::GitOpenWorktree),
             MenuTarget::PullMode => Some(Setting::GitPullMode),
             MenuTarget::StartupView => Some(Setting::StartupView),
-            MenuTarget::AiProtocol => Some(Setting::AiProtocol),
+            MenuTarget::PiChoice(setting) => Some(setting),
             MenuTarget::Proxy => Some(Setting::Proxy),
             MenuTarget::LogPlacement => Some(Setting::GitLogPlacement),
             MenuTarget::DropFolder => Some(Setting::DropFolder),

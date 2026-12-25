@@ -71,8 +71,8 @@ pub enum MenuTarget {
     StartupView,
     /// 设置的 Git 页中的「拉取方式」。
     PullMode,
-    /// 设置的 AI 页中的「接口协议」。
-    AiProtocol,
+    /// 设置的 Pi 页中的一项选项：思考级别、权限、回车行为或后续消息。
+    PiChoice(crate::layout::Setting),
     /// 设置页的「日志位置」。
     LogPlacement,
     /// 设置的编辑器页中的「拖入目录」。
@@ -93,8 +93,6 @@ pub enum MenuTarget {
     Zoom,
     /// 设置的外观页中的「背景图片」。
     BackgroundImage,
-    /// 设置的 AI 页中的「提交信息提示词」。
-    CommitPrompt,
     /// 设置的外观页中的「背景显示方式」。
     BackgroundFit,
     /// 设置中「Markdown 预览正文宽度」的选项菜单。

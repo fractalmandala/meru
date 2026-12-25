@@ -205,16 +205,18 @@ impl App {
         let Some(session) = self.current_session() else {
             return;
         };
-        let (hidden, outline_open, outline_height) = (
+        let (hidden, outline_open, outline_height, timeline_open) = (
             session.sidebar_hidden,
             session.outline_open,
             session.outline_height,
+            session.timeline_open,
         );
         if hidden {
             self.panels.sidebar.visible = false;
             self.panels.sidebar.motion = None;
         }
         self.panels.outline.restore(outline_open, outline_height);
+        self.panels.timeline.restore(timeline_open);
     }
 
     /// 焦点是否在侧栏里（文件树、搜索面板或提交视图）。

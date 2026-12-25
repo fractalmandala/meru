@@ -57,6 +57,7 @@ pub(in crate::view) fn draw_sidebar(app: &mut App, frame: &mut Frame<'_>) {
     if !app.outline_docked() {
         outline::draw_outline(app, frame);
     }
+    timeline::draw_timeline(app, frame);
 }
 
 /// 绘制提交视图：标题行左边是上下文栏，右端是工具按钮，下面是工作区的改动。

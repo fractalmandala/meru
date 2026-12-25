@@ -8,6 +8,8 @@ pub enum Hover {
     None,
     /// 文件视图底部大纲里的一处（符号行、行首箭头、标题行及其右端的按钮）。
     Outline(OutlineTarget),
+    /// 大纲下方文件时间线的标题行或一条提交。
+    Timeline(crate::app::TimelineTarget),
     /// 编辑区右侧的缩略图。
     Minimap,
     /// 应用绘制的标题栏上的窗口按钮。

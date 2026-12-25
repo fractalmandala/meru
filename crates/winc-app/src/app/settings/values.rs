@@ -95,13 +95,24 @@ impl App {
         } else if setting == Setting::GitPullMode {
             let choice = self.config.git_pull.unwrap_or_default();
             (crate::layout::pull_mode_label(choice).to_owned(), false)
-        } else if setting == Setting::AiProtocol {
+        } else if setting == Setting::PiThinking {
             (
-                self.config
-                    .ai_protocol
-                    .unwrap_or_default()
-                    .name()
-                    .to_owned(),
+                crate::layout::pi_thinking_label(self.settings.pi.thinking_level).to_owned(),
+                false,
+            )
+        } else if setting == Setting::PiAccess {
+            (
+                crate::layout::pi_access_label(self.settings.pi.access_mode).to_owned(),
+                false,
+            )
+        } else if setting == Setting::PiEnter {
+            (
+                crate::layout::pi_enter_label(self.settings.pi.enter_while_running).to_owned(),
+                false,
+            )
+        } else if setting == Setting::PiFollowUp {
+            (
+                crate::layout::pi_follow_label(self.settings.pi.follow_up_mode).to_owned(),
                 false,
             )
         } else if setting == Setting::VimClipboard {
@@ -146,14 +157,6 @@ impl App {
                 name.unwrap_or_else(|| t!("settings-background-none").to_owned()),
                 none,
             )
-        } else if setting == Setting::AiCommitPrompt {
-            let custom = self.settings.custom_commit_prompt;
-            let text = if custom {
-                t!("settings-ai-commit-prompt-custom")
-            } else {
-                t!("settings-ai-commit-prompt-builtin")
-            };
-            (text.to_owned(), !custom)
         } else if setting == Setting::TerminalPosition {
             let text = if self.terminal_right() {
                 t!("settings-terminal-position-right")

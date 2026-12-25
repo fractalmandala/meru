@@ -30,6 +30,7 @@ mod module;
 mod panel;
 mod question;
 mod rebase;
+mod timeline;
 mod repo_list;
 mod repository;
 mod rewrite;

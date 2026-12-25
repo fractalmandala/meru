@@ -141,6 +141,9 @@ pub(super) fn session_json(session: &Session) -> Json {
             Json::Number(f64::from(session.outline_height)),
         ));
     }
+    if session.timeline_open {
+        items.push(("timelineOpen", Json::Bool(true)));
+    }
     if let Some(frame) = &session.window {
         items.push(("window", window_json(frame)));
     }
@@ -348,6 +351,7 @@ pub(super) fn read_session(
         outline_height: (s.get("outlineHeight").and_then(Json::as_number))
             .filter(|n| n.is_finite() && *n > 0.0)
             .map_or(0.0, |n| n as f32),
+        timeline_open: (s.get("timelineOpen").and_then(Json::as_bool)).unwrap_or(false),
         window: (s.get("window").and_then(Json::as_object)).and_then(window_frame),
         panes: s.get("panes").and_then(read_panes),
         repositories: read_repositories(s),

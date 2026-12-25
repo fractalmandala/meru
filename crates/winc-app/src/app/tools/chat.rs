@@ -108,7 +108,10 @@ pub fn save_model(path: &Path, model: &PiModel) -> std::io::Result<()> {
     clippy::disallowed_methods,
     reason = "pi-chat.json is a local file of this machine"
 )]
-fn save_settings_fields(path: &Path, fields: &[(&str, serde_json::Value)]) -> std::io::Result<()> {
+pub(crate) fn save_settings_fields(
+    path: &Path,
+    fields: &[(&str, serde_json::Value)],
+) -> std::io::Result<()> {
     let mut value: serde_json::Value = std::fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())

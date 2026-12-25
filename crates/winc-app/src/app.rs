@@ -111,9 +111,10 @@ pub use workspace::files::{Pick, PlaceholderAction, TabBar, TabHit};
 pub(crate) use workspace::global::ResultOverflow;
 pub use workspace::global::{GlobalSearch, ResultRow};
 pub(crate) use workspace::outline::{
-    OUTLINE_GAP, OUTLINE_TOP, has_children as outline_has_children,
+    OUTLINE_GAP, OUTLINE_HEADER, OUTLINE_TOP, has_children as outline_has_children,
 };
 pub use workspace::outline::{OutlineKind, OutlineState, OutlineTarget};
+pub use workspace::timeline::TimelineTarget;
 pub use workspace::picker::{
     PICKER_ICON_X, PICKER_MAX_ROWS, PICKER_PAD, PICKER_ROW, PICKER_TEXT_X, PLACES_FOOTER,
     PlacesGhost,
@@ -404,6 +405,8 @@ pub enum UserEvent {
     Rediffed,
     /// 后台已提取完大纲的符号。
     Outline,
+    /// 后台已读完当前文件的提交时间线。
+    Timeline,
     /// 后台的提交、回滚已完成，或已取得上一次提交的信息。
     GitCommit,
     /// 确认框中已确认的回滚：要回滚的文件和回滚的目标。
@@ -1254,6 +1257,7 @@ impl App {
             UserEvent::Compared => self.poll_compares(),
             UserEvent::FilesCompared => self.poll_file_compares(),
             UserEvent::RelatedFound => self.poll_related_file(),
+            UserEvent::Timeline => self.poll_timeline(),
             other => debug_assert!(false, "{other:?} 不是后台任务做完的事件"),
         }
     }

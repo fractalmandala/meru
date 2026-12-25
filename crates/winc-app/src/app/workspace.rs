@@ -23,6 +23,7 @@ pub(super) mod folders;
 pub(super) mod global;
 pub(super) mod loading;
 pub(super) mod outline;
+pub(super) mod timeline;
 pub(crate) mod panes;
 pub(crate) mod picker;
 pub(super) mod places;
@@ -136,4 +137,6 @@ pub(crate) struct Panels {
     pub global: GlobalSearch,
     /// 文件视图底部大纲的状态。
     pub outline: OutlineState,
+    /// 大纲下方当前文件的提交时间线。
+    pub timeline: workspace::timeline::TimelineState,
 }

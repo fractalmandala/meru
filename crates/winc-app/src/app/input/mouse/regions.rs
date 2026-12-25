@@ -32,6 +32,12 @@ impl App {
             }
             return Some(hit(&self.hits.outline, x, y).map_or(Hover::None, Hover::Outline));
         }
+        if self.layout.timeline.contains(x, y) {
+            if self.panels.sidebar.visible && self.layout.splitter.contains(x, y) {
+                return None;
+            }
+            return Some(hit(&self.hits.timeline, x, y).map_or(Hover::None, Hover::Timeline));
+        }
 
         // 提交视图：输入框之外按绘制时记下的位置找。
         if self.commit_shown() && y >= self.panel_rect().y {
@@ -518,6 +524,13 @@ impl App {
                 return false;
             }
             self.click_outline(x, y);
+            return true;
+        }
+        if self.layout.timeline.contains(x, y) {
+            if self.panels.sidebar.visible && self.layout.splitter.contains(x, y) {
+                return false;
+            }
+            self.click_timeline(x, y);
             return true;
         }
 

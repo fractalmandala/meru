@@ -1,6 +1,52 @@
 //! 设置中各组选项的名称，以及主题缩略图的顺序。
 
+use pi_chat_core::settings::{AccessMode, EnterBehavior, FollowUpMode, ThinkingLevel};
+
 use super::*;
+
+/// 「运行中的回车」的选项，顺序与菜单一致。
+pub const PI_ENTER: [EnterBehavior; 2] = [EnterBehavior::Steer, EnterBehavior::FollowUp];
+/// 「后续消息」的选项，顺序与菜单一致。
+pub const PI_FOLLOW: [FollowUpMode; 2] = [FollowUpMode::OneAtATime, FollowUpMode::All];
+
+/// 返回思考级别 `level` 的名称。
+pub fn pi_thinking_label(level: ThinkingLevel) -> &'static str {
+    match level {
+        ThinkingLevel::Default => t!("settings-pi-thinking-default"),
+        ThinkingLevel::Off => t!("settings-pi-thinking-off"),
+        ThinkingLevel::Minimal => t!("settings-pi-thinking-minimal"),
+        ThinkingLevel::Low => t!("settings-pi-thinking-low"),
+        ThinkingLevel::Medium => t!("settings-pi-thinking-medium"),
+        ThinkingLevel::High => t!("settings-pi-thinking-high"),
+        ThinkingLevel::Xhigh => t!("settings-pi-thinking-xhigh"),
+        ThinkingLevel::Max => t!("settings-pi-thinking-max"),
+    }
+}
+
+/// 返回权限 `mode` 的名称。
+pub fn pi_access_label(mode: AccessMode) -> &'static str {
+    match mode {
+        AccessMode::Supervised => t!("settings-pi-access-supervised"),
+        AccessMode::AutoAcceptEdits => t!("settings-pi-access-edits"),
+        AccessMode::FullAccess => t!("settings-pi-access-full"),
+    }
+}
+
+/// 返回回车行为 `behavior` 的名称。
+pub fn pi_enter_label(behavior: EnterBehavior) -> &'static str {
+    match behavior {
+        EnterBehavior::Steer => t!("settings-pi-enter-steer"),
+        EnterBehavior::FollowUp => t!("settings-pi-enter-follow-up"),
+    }
+}
+
+/// 返回后续消息方式 `mode` 的名称。
+pub fn pi_follow_label(mode: FollowUpMode) -> &'static str {
+    match mode {
+        FollowUpMode::OneAtATime => t!("settings-pi-follow-one"),
+        FollowUpMode::All => t!("settings-pi-follow-all"),
+    }
+}
 
 /// 返回「背景显示方式」中选项 `choice` 的名字。
 pub fn background_fit_label(choice: winc_config::BackgroundFit) -> &'static str {

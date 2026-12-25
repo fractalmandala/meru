@@ -453,11 +453,9 @@ impl App {
                     self.set_pull_mode(choice);
                 }
             }
-            MenuTarget::AiProtocol => {
-                if let MenuCommand::AiProtocol(i) = command
-                    && let Some(&choice) = winc_config::AiProtocol::ALL.get(i)
-                {
-                    self.set_ai_protocol(choice);
+            MenuTarget::PiChoice(setting) => {
+                if let MenuCommand::PiChoice(_, index) = command {
+                    self.set_pi_choice(setting, index);
                 }
             }
             MenuTarget::VimKey(c) => {
@@ -543,11 +541,7 @@ impl App {
                 MenuCommand::BackgroundNone => self.set_background_image(None),
                 _ => {}
             },
-            MenuTarget::CommitPrompt => match command {
-                MenuCommand::CommitPromptEdit => self.edit_commit_prompt(),
-                MenuCommand::CommitPromptReset => self.reset_commit_prompt(),
-                _ => {}
-            },
+
             MenuTarget::Zoom => {
                 if let MenuCommand::Zoom(i) = command
                     && let Some(&zoom) = crate::app::settings::ZOOM_STEPS.get(i)

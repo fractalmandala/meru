@@ -348,6 +348,8 @@ pub struct Session {
     pub outline_open: bool,
     /// 左侧大纲展开时的高度（逻辑像素）；0 表示默认值。
     pub outline_height: f32,
+    /// 大纲下方的文件时间线是否展开；没有记录过的目录为 `false`。
+    pub timeline_open: bool,
     /// 开着这个目录的窗口关闭时的大小和位置；没有记录时用 [`State::window`]。
     pub window: Option<WindowFrame>,
     /// 编辑区拆分成的窗格；没有拆分时为 `None`。

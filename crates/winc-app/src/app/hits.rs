@@ -144,6 +144,8 @@ pub struct Hits {
     pub(crate) tabs: Vec<TabHit>,
     /// 绘制时记下的可点击位置。
     pub(crate) outline: Vec<(Rect, OutlineTarget)>,
+    /// 文件时间线的标题行和提交行，绘制时记下。
+    pub(crate) timeline: Vec<(Rect, crate::app::TimelineTarget)>,
     /// 内置右侧面板工具本帧记录的可点击范围。
     pub(crate) tools: Vec<(Rect, crate::app::tools::ToolHit)>,
     /// Design mode top-bar switch and surface interactive hit rects.
@@ -280,6 +282,7 @@ impl Hits {
             picker_parts,
             tabs,
             outline,
+            timeline,
             log,
             git_panel,
             merge,
@@ -364,6 +367,7 @@ impl Hits {
         picker_parts.clear();
         tabs.clear();
         outline.clear();
+        timeline.clear();
         log.clear();
         git_panel.clear();
         merge.clear();

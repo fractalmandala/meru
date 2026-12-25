@@ -86,7 +86,9 @@ impl App {
                 self.config.markdown_selection_toolbar != Some(false)
             }
             Setting::CheckUpdates => self.config.update_auto_check != Some(false),
-            Setting::AiVerifyCertificate => self.config.ai_verify_certificate != Some(false),
+            Setting::PiAutoCompaction => self.settings.pi.auto_compaction,
+            Setting::PiAutoRetry => self.settings.pi.auto_retry,
+            Setting::PiAutoTitles => self.settings.pi.auto_session_titles,
             Setting::SystemTitleBar => self.config.ui_native_title_bar == Some(true),
             Setting::GitModule => self.git_enabled(),
             Setting::GitConfirmPush => self.config.git_confirm_push != Some(false),
@@ -262,7 +264,9 @@ impl App {
             Setting::MarkdownTypewriter => self.config.markdown_typewriter = Some(on),
             Setting::MarkdownSelectionToolbar => self.config.markdown_selection_toolbar = Some(on),
             Setting::CheckUpdates => self.config.update_auto_check = Some(on),
-            Setting::AiVerifyCertificate => self.config.ai_verify_certificate = Some(on),
+            Setting::PiAutoCompaction => self.settings.pi.auto_compaction = on,
+            Setting::PiAutoRetry => self.settings.pi.auto_retry = on,
+            Setting::PiAutoTitles => self.settings.pi.auto_session_titles = on,
             Setting::SystemTitleBar => self.config.ui_native_title_bar = Some(on),
             Setting::GitModule => self.config.git_enabled = Some(on),
             Setting::GitConfirmPush => self.config.git_confirm_push = Some(on),
@@ -440,7 +444,14 @@ impl App {
         {
             self.stop_terminal_outputs();
         }
-        self.save_config();
+        if matches!(
+            setting,
+            Setting::PiAutoCompaction | Setting::PiAutoRetry | Setting::PiAutoTitles
+        ) {
+            self.write_pi_switch(setting);
+        } else {
+            self.save_config();
+        }
         self.request_redraw();
     }
 }

@@ -426,26 +426,26 @@ pub enum Setting {
     GitPath,
     /// 是否在提交视图中用模型生成提交信息（`git.generateCommitMessage`）。
     GitGenerateCommitMessage,
-    /// 模型服务的地址（`ai.baseUrl`）；未设置时使用协议的官方地址。
-    AiBaseUrl,
-    /// 模型服务的密钥（`ai.apiKey`）。
-    AiApiKey,
-    /// 模型服务的接口协议（`ai.protocol`）。
-    AiProtocol,
-    /// 调用的模型（`ai.model`）；未设置时无法调用模型。
-    AiModel,
-    /// 推理强度（`ai.reasoningEffort`）；未设置时使用模型的默认值。
-    AiReasoningEffort,
-    /// 生成提交信息的提示词：内置的，或配置目录中的自定义文件。
-    AiCommitPrompt,
-    /// 等待模型响应的最长时间（`ai.timeout`，秒）。
-    AiTimeout,
-    /// 验证模型服务的证书（`ai.verifyCertificate`）。
-    AiVerifyCertificate,
-    /// 「请求头」一组中名为该值的请求头（`ai.headers` 中的一项），右侧填写值。
-    AiHeader(&'static str),
-    /// 「请求头」一组末尾的「添加请求头…」：按「名称: 值」填写一项。
-    AddAiHeader,
+    /// pi 程序的路径或命令名（`pi-chat.json` 的 `binary`）。
+    PiBinary,
+    /// 新会话的提供方（`provider`）；空着由 pi 决定。
+    PiProvider,
+    /// 新会话的模型（`model`）；空着由 pi 决定。
+    PiModel,
+    /// 新会话的思考级别（`thinking_level`）。
+    PiThinking,
+    /// 代理在询问前可以做的事（`access_mode`）。
+    PiAccess,
+    /// 上下文接近模型窗口时自动压缩（`auto_compaction`）。
+    PiAutoCompaction,
+    /// 遇到暂时错误时自动重试（`auto_retry`）。
+    PiAutoRetry,
+    /// 用第一次交流为会话命名（`auto_session_titles`）。
+    PiAutoTitles,
+    /// 代理工作时按回车的作用（`enter_while_running`）。
+    PiEnter,
+    /// 当前任务结束后如何发送排队的后续消息（`follow_up_mode`）。
+    PiFollowUp,
     /// 终端模块的开关。
     TerminalModule,
     /// 远程模块的开关。

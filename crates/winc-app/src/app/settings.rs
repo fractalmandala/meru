@@ -12,8 +12,8 @@ pub(in crate::app) mod diagnostics;
 mod fields;
 mod fonts;
 mod formatters;
-mod headers;
 mod host;
+pub(in crate::app) mod pi;
 mod import_theme;
 mod lists;
 mod plugin_keys;
@@ -58,8 +58,8 @@ pub struct SettingsState {
     ///
     /// 打开时覆盖整个窗口，键盘和鼠标都先交给浮层。
     pub open: bool,
-    /// 是否在用自定义的提交信息提示词；打开浮层时读取一次，绘制时不读磁盘。
-    pub(crate) custom_commit_prompt: bool,
+    /// 打开浮层时读入的 Pi 设置；绘制和改动都用这一份，写入时只改对应字段。
+    pub(crate) pi: pi_chat_core::PiChatSettings,
     /// 本次打开了只对新终端生效的设置、且已有终端：关闭浮层时提示。
     pub(crate) new_terminal_hint: bool,
     /// 当前选中的设置项，由键盘上下键或鼠标点击选中；右侧显示的是该设置项所在的那一页。
@@ -438,7 +438,7 @@ impl App {
 
         self.settings.open = true;
         self.sync_settings_listed();
-        self.settings.custom_commit_prompt = !matches!(self.read_commit_prompt(), Ok(None));
+        self.load_pi_settings();
         self.settings.motion = if self.is_settings_window() {
             None
         } else {
@@ -464,7 +464,6 @@ impl App {
             self.refresh_community_view();
         }
         self.refresh_vim_key_rows();
-        self.refresh_ai_header_rows();
         self.refresh_host_rows();
         // 每次打开设置重新检查项目中的文件和工具的安装情况，新增的配置、新安装的工具随之列出。
         self.format.formatter.forget_tools();

@@ -117,41 +117,8 @@ impl App {
         }
     }
 
-    /// 在编辑区打开自定义提示词；还没有文件时先写入内置的提示词。
-    #[allow(clippy::disallowed_methods, reason = "提示词文件只在本机的配置目录中")]
-    pub(crate) fn edit_commit_prompt(&mut self) {
-        let Some(path) = self.commit_prompt_path() else {
-            return;
-        };
-        if !path.exists() {
-            let made = path.parent().map_or(Ok(()), std::fs::create_dir_all);
-            let builtin = format!("{INSTRUCTIONS}{CONTEXT}");
-            if let Err(e) = made.and_then(|()| std::fs::write(&path, builtin)) {
-                let message = t!("git-generate-prompt-failed", error = e.to_string());
-                self.notify(NoticeKind::Error, message);
-                return;
-            }
-        }
-        self.open_from_settings(path);
-    }
-
-    /// 恢复内置的提示词：自定义文件移到废纸篓。
-    pub(crate) fn reset_commit_prompt(&mut self) {
-        let Some(path) = self.commit_prompt_path() else {
-            return;
-        };
-        match crate::system::move_to_trash(&path) {
-            Ok(()) => self.settings.custom_commit_prompt = false,
-            Err(e) => {
-                let message = t!("git-generate-prompt-failed", error = e.to_string());
-                self.notify(NoticeKind::Error, message);
-            }
-        }
-        self.request_redraw();
-    }
-
-    /// 生成提交信息；正在生成时取消。未开启、未设置模型或未选择更改时提示原因，前两种提示附带
-    /// 「打开设置」，定位到对应的设置项。
+    /// 生成提交信息；正在生成时取消。未开启时提示并定位到 Git 页的开关。未设置模型或未选择更改时
+    /// 只提示原因。
     pub(crate) fn generate_commit_message(&mut self) {
         if self.git.root.is_none() {
             return;
@@ -167,8 +134,7 @@ impl App {
             return;
         }
         let Some(endpoint) = Endpoint::from_config(&self.config) else {
-            let action = NoticeAction::ShowSetting(Setting::AiModel);
-            self.notify_with(NoticeKind::Warning, t!("git-generate-unset"), action);
+            self.notify(NoticeKind::Warning, t!("git-generate-unset"));
             return;
         };
         let Some(scopes) = self.commit_scopes() else {
@@ -234,14 +200,9 @@ impl App {
                 self.git.commit.message.set_caret(message.len(), false);
                 self.reset_blink();
             }
-            Err((error, certificate)) => {
+            Err((error, _certificate)) => {
                 let message = t!("git-generate-failed", error = error);
-                if certificate {
-                    let action = NoticeAction::ShowSetting(Setting::AiVerifyCertificate);
-                    self.notify_with(NoticeKind::Error, message, action);
-                } else {
-                    self.notify(NoticeKind::Error, message);
-                }
+                self.notify(NoticeKind::Error, message);
             }
         }
         self.request_redraw();

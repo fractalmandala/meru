@@ -746,7 +746,8 @@ impl App {
             | UserEvent::Wrapped
             | UserEvent::Compared
             | UserEvent::FilesCompared
-            | UserEvent::RelatedFound) => self.finished(done),
+            | UserEvent::RelatedFound
+            | UserEvent::Timeline) => self.finished(done),
             UserEvent::Rediffed => self.poll_rediffs(),
             UserEvent::HexFetched => self.request_redraw(),
             UserEvent::Outline => self.poll_outline(),

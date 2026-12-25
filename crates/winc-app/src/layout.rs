@@ -43,6 +43,8 @@ pub struct Layout {
     pub tree: Rect,
     /// 文件视图底部的大纲：标题行连同展开时的符号列表；不在文件视图时为空。
     pub outline: Rect,
+    /// 大纲下方的文件时间线：标题行连同展开时的提交列表；不在文件视图时为空。
+    pub timeline: Rect,
     /// 文件树上方的过滤框；关着时为空。
     pub tree_filter: Rect,
     /// 侧栏和编辑区之间可拖动的分隔条。
@@ -223,6 +225,7 @@ impl Layout {
             sidebar_header,
             tree,
             outline: Rect::default(),
+            timeline: Rect::default(),
             tree_filter: Rect::default(),
             splitter,
             sidebar_button,

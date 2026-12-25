@@ -264,9 +264,8 @@ impl App {
             MenuCommand::PullMode(i) => {
                 winc_config::PullMode::ALL.get(i) == Some(&self.config.git_pull.unwrap_or_default())
             }
-            MenuCommand::AiProtocol(i) => {
-                let current = self.config.ai_protocol.unwrap_or_default();
-                winc_config::AiProtocol::ALL.get(i) == Some(&current)
+            MenuCommand::PiChoice(setting, i) => {
+                crate::app::settings::pi::pi_choice_checked(self, setting, i)
             }
             MenuCommand::LogPlacement(i) => {
                 let current = self.config.git_log_placement.unwrap_or_default();

@@ -433,9 +433,8 @@ pub enum MenuCommand {
     /// 设置中「拉取方式」菜单的一项，参数为 [`PullMode::ALL`](winc_config::PullMode::ALL) 中的
     /// 序号（从 0 起）。
     PullMode(usize),
-    /// 设置中「接口协议」菜单的一项，参数为 [`AiProtocol::ALL`](winc_config::AiProtocol::ALL)
-    /// 中的序号（从 0 起）。
-    AiProtocol(usize),
+    /// 设置的 Pi 页中一项选项菜单的第几项（从 0 起）。
+    PiChoice(crate::layout::Setting, usize),
     /// 设置页「日志位置」菜单中的第几项（`winc_config::LogPlacement::ALL` 的下标）。
     LogPlacement(usize),
     /// 设置中「拖入目录」菜单的一项，参数为
@@ -472,10 +471,6 @@ pub enum MenuCommand {
     BackgroundChoose,
     /// 背景图片菜单：不使用背景图片。
     BackgroundNone,
-    /// 提交信息提示词菜单：在编辑区编辑。
-    CommitPromptEdit,
-    /// 提交信息提示词菜单：恢复内置的提示词。
-    CommitPromptReset,
     /// 设置中「背景显示方式」菜单的一项，参数为
     /// [`BackgroundFit::ALL`](winc_config::BackgroundFit::ALL) 中的序号（从 0 起）。
     BackgroundFit(usize),
