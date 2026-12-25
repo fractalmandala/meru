@@ -237,3 +237,12 @@ fn numbers_after_a_file_are_its_line_and_column() {
     }
     assert_eq!(args(&["--", "a.rs", "2"]).unwrap().targets.len(), 2);
 }
+
+/// `--notes` selects Notes mode for the files given with it; the flag is not a target.
+#[test]
+fn notes_flag_keeps_targets_and_sets_notes() {
+    let parsed = args(&["--notes", "/notes/hello.md"]).unwrap();
+    assert!(parsed.notes);
+    assert_eq!(parsed.targets, [at("/notes/hello.md", None, None)]);
+    assert!(!args(&["/notes/hello.md"]).unwrap().notes);
+}

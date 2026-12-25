@@ -181,3 +181,19 @@ fn oversized_pipe_messages_are_dropped() {
     assert_eq!(read(framed(imp::MESSAGE_LIMIT + 1)), None);
     assert_eq!(read(framed(message.len() as u64 + 1)), None, "读不全");
 }
+
+/// A `--notes` request travels with the target note and survives an encode/decode round trip.
+#[test]
+fn notes_request_round_trips_with_the_note() {
+    let launch = Launch {
+        targets: vec![target("/notes/hello.md", None, None)],
+        notes: true,
+        ..Launch::default()
+    };
+    let bytes = encode(&launch);
+    assert!(bytes.starts_with(HELLO_NOTES.as_bytes()), "notes uses its own protocol line");
+    assert_eq!(decode(&bytes), Some(launch));
+
+    let plain = Launch::with_targets(vec![target("/notes/hello.md", None, None)]);
+    assert_eq!(decode(&encode(&plain)), Some(plain));
+}

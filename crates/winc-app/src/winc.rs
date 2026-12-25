@@ -1039,12 +1039,22 @@ impl Winc {
             merges,
             token,
             wait,
+            notes,
             ..
         } = launch;
         let key = self.open_targets(event_loop, &targets, (&diffs, &merges), token);
-        // 对方在等这些标签关闭：通道交给打开它们的窗口，没有窗口时随即丢弃。
-        if let Some(app) = key.filter(|_| wait).and_then(|key| self.by_key(key)) {
-            app.wait_for_tabs(&targets, answer);
+        if let Some(app) = key.and_then(|key| self.by_key(key)) {
+            if notes {
+                let note = targets
+                    .iter()
+                    .find(|target| !winc_backend::fs::is_dir(&target.path))
+                    .map(|target| target.path.clone());
+                app.show_notes_for(note.as_deref());
+            }
+            // 对方在等这些标签关闭：通道交给打开它们的窗口，没有窗口时随即丢弃。
+            if wait {
+                app.wait_for_tabs(&targets, answer);
+            }
         }
     }
 

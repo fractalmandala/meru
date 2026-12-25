@@ -425,6 +425,7 @@ cmd-cli-usage =
       -a, --add             Add folders to the current window’s project (e.g. winc -a .)
       -w, --wait            Exit after all of the files’ tabs are closed (e.g. git config core.editor "winc -w")
       -n, --new-instance    Start a separate process instead of handing off to the running Winc
+      --notes               Show the Notes view and reveal the given note under Notes > Quick notes
       -h, --help            Show this help
       -v, --version         Show the version
 cmd-cli-unknown-option = Unrecognized option “{ $flag }”

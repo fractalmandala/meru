@@ -78,6 +78,8 @@ pub struct Args {
     /// `-n`、`--new-instance`：不交给正在运行的 winc，由当前进程新建实例；也不接收之后启动的
     /// winc 交来的目录和文件。
     pub new_instance: bool,
+    /// `--notes`：打开 Notes 视图，并展开分组与文件夹，把目标笔记滚动到可见处。
+    pub notes: bool,
     /// 由命令行启动脚本（`bin/winc`、`bin/winc.cmd`）启动：窗口进程需要转到后台，命令才能立即返回
     /// （见 [`crate::shell_command::detach`]）。
     pub launcher: bool,
@@ -149,6 +151,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 }
                 Some("-n" | "--new-instance") => {
                     parsed.new_instance = true;
+                    continue;
+                }
+                Some("--notes") => {
+                    parsed.notes = true;
                     continue;
                 }
                 // 一些工具按 `-g 文件:行[:列]` 调用编辑器；位置本来就写在参数里，标记无需处理。

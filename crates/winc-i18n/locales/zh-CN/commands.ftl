@@ -425,6 +425,7 @@ cmd-cli-usage =
       -a, --add             将目录添加到当前窗口的项目中（例如 winc -a .）
       -w, --wait            文件的标签页全部关闭后再退出（例如 git config core.editor "winc -w"）
       -n, --new-instance    不复用正在运行的 Winc，启动新进程（例如在 Winc 的终端中运行开发版本）
+      --notes               打开 Notes 视图，并在「Notes > Quick notes」中显示给定的笔记
       -h, --help            显示帮助
       -v, --version         显示版本号
 cmd-cli-unknown-option = 无法识别的选项「{ $flag }」

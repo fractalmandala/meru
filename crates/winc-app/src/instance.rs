@@ -31,6 +31,8 @@ const HELLO_POS: &str = "meru-open 4\n";
 
 /// 要求等待的消息（第 5 版）的第一行，下一行是令牌（没有时为空行）。
 const HELLO_WAIT: &str = "meru-open 5\n";
+/// 带 Notes 视图请求的消息（第 6 版）的第一行，下一行是令牌（没有时为空行）。
+const HELLO_NOTES: &str = "meru-open 6\n";
 
 /// 把内容交给另一个 winc 的结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +72,8 @@ pub struct Launch {
     pub token: Option<String>,
     /// 新进程要等 `targets` 的标签全部关闭（`--wait`）：对方收下后保持连接，关闭后才断开。
     pub wait: bool,
+    /// 新进程要求切到 Notes 视图并显示目标笔记（`--notes`）。
+    pub notes: bool,
 }
 
 /// Wayland 合成器交给新进程的激活令牌所在的环境变量。
@@ -293,12 +297,14 @@ fn without_ranges(launch: &Launch) -> Launch {
 /// `open` 之后是路径和位置（见 [`encode_pos`]）。
 fn encode(launch: &Launch) -> Vec<u8> {
     let token = launch.token.as_deref().filter(|token| valid_token(token));
-    let extended = launch.wait || launch.targets.iter().any(ranged);
+    let extended = launch.wait || launch.notes || launch.targets.iter().any(ranged);
     let tagged = extended
         || !launch.diffs.is_empty()
         || !launch.merges.is_empty()
         || !launch.folders.is_empty();
-    let mut out = if extended {
+    let mut out = if launch.notes {
+        format!("{HELLO_NOTES}{}\n", token.unwrap_or_default()).into_bytes()
+    } else if extended {
         let hello = if launch.wait { HELLO_WAIT } else { HELLO_POS };
         format!("{hello}{}\n", token.unwrap_or_default()).into_bytes()
     } else {
@@ -342,6 +348,9 @@ fn encode(launch: &Launch) -> Vec<u8> {
             field(path.as_os_str().as_encoded_bytes());
         }
     }
+    if launch.notes {
+        field(b"notes");
+    }
     if launch.wait {
         field(b"wait");
     }
@@ -354,7 +363,13 @@ fn decode(bytes: &[u8]) -> Option<Launch> {
         let end = rest.iter().position(|&b| b == b'\n')?;
         Some((std::str::from_utf8(&rest[..end]).ok()?.to_owned(), end + 1))
     };
-    let mut tagged = [(HELLO_WAIT, true), (HELLO_POS, true), (HELLO_DIFF, false)].into_iter();
+    let mut tagged = [
+        (HELLO_WAIT, true),
+        (HELLO_NOTES, true),
+        (HELLO_POS, true),
+        (HELLO_DIFF, false),
+    ]
+    .into_iter();
     let (mut launch, token) = match tagged
         .find_map(|(hello, ranged)| Some((bytes.strip_prefix(hello.as_bytes())?, ranged)))
     {
@@ -434,6 +449,7 @@ fn decode_items(body: &[u8], ranged: bool) -> Option<Launch> {
                 result: path_from_bytes(fields.next()?)?,
             }),
             b"wait" => launch.wait = true,
+            b"notes" => launch.notes = true,
             _ => return None,
         }
     }

@@ -438,6 +438,10 @@ pub fn run() {
     app.restore_text_places();
     app.restore_panel_width();
     app.load_at_launch(opened.jumps);
+    if args.notes {
+        let note = app.editor.active().and_then(|d| d.path.clone());
+        app.show_notes_for(note.as_deref());
+    }
     if !args.targets.is_empty() {
         app.announce_new_file();
     }
@@ -637,6 +641,7 @@ fn hand_over(
         merges: merges.collect(),
         token,
         wait: args.wait,
+        notes: args.notes,
     };
     match owner {
         Some(address) => instance::forward_to(address, &launch),

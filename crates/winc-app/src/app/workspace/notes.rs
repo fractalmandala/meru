@@ -158,6 +158,8 @@ pub struct NotesIndex {
     pub(crate) model: Vec<NotesRow>,
     index: IndexData,
     index_loaded: bool,
+    /// A note to reveal under Notes > Quick notes (or its folder) and scroll into view.
+    pending_reveal: Option<PathBuf>,
 }
 
 impl Default for NotesIndex {
@@ -176,6 +178,7 @@ impl Default for NotesIndex {
             model: Vec::new(),
             index: IndexData::default(),
             index_loaded: false,
+            pending_reveal: None,
         }
     }
 }
@@ -665,37 +668,133 @@ impl App {
         self.notes.receiver = Some(rx);
     }
 
+    /// Show Notes mode for a note opened from another app: the sidebar is visible, the
+    /// Notes view is active, the note's group and folder are open, and its row is scrolled
+    /// into view.
+    pub(crate) fn show_notes_for(&mut self, note: Option<&Path>) {
+        use crate::layout::SidebarView;
+        self.rescan_notes();
+        self.set_sidebar_view(SidebarView::Notes);
+        if !self.panels.sidebar.visible {
+            self.set_sidebar(true);
+        }
+        self.notes.filter.set_text("");
+        if let Some(path) = note {
+            self.notes.pending_reveal = Some(path.to_path_buf());
+            self.apply_pending_note();
+        }
+        self.set_focus(crate::app::Focus::Tree);
+        self.relayout();
+        self.request_redraw();
+    }
+
+    /// Open every group and folder row on the way to the pending note, then scroll it into
+    /// the middle of the list. The request stays until a background scan finishes, because
+    /// that pass replaces the rows and resets the scroll position.
+    fn apply_pending_note(&mut self) {
+        let Some(path) = self.notes.pending_reveal.clone() else {
+            return;
+        };
+        let found = self
+            .notes
+            .model
+            .iter()
+            .any(|row| matches!(row, NotesRow::File { path: p, .. } if p == &path));
+        if !found {
+            return;
+        }
+        self.expand_notes_ancestors(&path);
+        self.reveal_notes_row(&path);
+        if !self.notes.scanning {
+            self.notes.pending_reveal = None;
+        }
+    }
+
+    /// Expand the group and folders that contain `path` in the notes model.
+    fn expand_notes_ancestors(&mut self, path: &Path) {
+        let Some(pos) = self
+            .notes
+            .model
+            .iter()
+            .position(|row| matches!(row, NotesRow::File { path: p, .. } if p == path))
+        else {
+            return;
+        };
+        let mut depth = match &self.notes.model[pos] {
+            NotesRow::File { depth, .. } => *depth,
+            _ => return,
+        };
+        let mut keys: Vec<(bool, String)> = Vec::new();
+        for row in self.notes.model[..pos].iter().rev() {
+            if row.depth() < depth {
+                if let Some(key) = row.key() {
+                    keys.push((matches!(row, NotesRow::Group(_)), key));
+                }
+                depth = row.depth();
+                if depth == 0 {
+                    break;
+                }
+            }
+        }
+        for (group, key) in keys {
+            if group {
+                self.notes.collapsed.remove(&key);
+            } else {
+                self.notes.expanded.insert(key);
+            }
+        }
+        self.notes.rebuild_visible();
+    }
+
+    /// Scroll the row of `path` into view in the notes list.
+    fn reveal_notes_row(&mut self, path: &Path) {
+        let Some(index) = self.notes.rows.iter().position(|row| {
+            matches!(row, NotesRow::File { path: p, .. } if p == path)
+        }) else {
+            return;
+        };
+        let row_h = crate::theme::TREE_ROW;
+        // The list starts under the header and the filter field (26px) with a 12px gap.
+        let list_h = (self.layout.sidebar.bottom() - self.layout.sidebar_header.bottom()).max(0.0);
+        let viewport = (list_h - 26.0 - 12.0).max(0.0);
+        let content_h = self.notes.rows.len() as f32 * row_h;
+        let max_scroll = (content_h - viewport).max(0.0);
+        let top = index as f32 * row_h;
+        self.notes.scroll = (top - (viewport - row_h).max(0.0) / 2.0).clamp(0.0, max_scroll);
+    }
+
     /// Poll the background pass. Called every frame while Notes is drawn.
     pub(crate) fn ensure_notes(&mut self) {
-        if self.notes.receiver.is_none() {
-            return;
+        if self.notes.receiver.is_some() {
+            let now = Instant::now();
+            let due = !self
+                .notes
+                .last_poll
+                .is_some_and(|t| now.duration_since(t) < std::time::Duration::from_millis(120));
+            if due {
+                self.notes.last_poll = Some(now);
+                let done = match self.notes.receiver.as_ref() {
+                    Some(rx) => match rx.try_recv() {
+                        Ok(pair) => Some(pair),
+                        Err(mpsc::TryRecvError::Empty) => None,
+                        Err(mpsc::TryRecvError::Disconnected) => {
+                            Some((Vec::new(), IndexData::default()))
+                        }
+                    },
+                    None => None,
+                };
+                if let Some((rows, index)) = done {
+                    self.notes.model = rows;
+                    self.notes.index = index;
+                    self.notes.scanned = true;
+                    self.notes.scanning = false;
+                    self.notes.receiver = None;
+                    self.notes.rebuild_visible();
+                }
+                self.request_redraw();
+            }
         }
-        let now = Instant::now();
-        if self
-            .notes
-            .last_poll
-            .is_some_and(|t| now.duration_since(t) < std::time::Duration::from_millis(120))
-        {
-            return;
-        }
-        self.notes.last_poll = Some(now);
-        let done = match self.notes.receiver.as_ref() {
-            Some(rx) => match rx.try_recv() {
-                Ok(pair) => Some(pair),
-                Err(mpsc::TryRecvError::Empty) => None,
-                Err(mpsc::TryRecvError::Disconnected) => Some((Vec::new(), IndexData::default())),
-            },
-            None => None,
-        };
-        if let Some((rows, index)) = done {
-            self.notes.model = rows;
-            self.notes.index = index;
-            self.notes.scanned = true;
-            self.notes.scanning = false;
-            self.notes.receiver = None;
-            self.notes.rebuild_visible();
-        }
-        self.request_redraw();
+        self.apply_pending_note();
     }
 
     /// Toggle one group or folder row open or closed. Groups live in
