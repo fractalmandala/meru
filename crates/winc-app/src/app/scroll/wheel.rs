@@ -236,6 +236,13 @@ impl App {
         let (dx, dy) = axis.keep(dx, dy);
 
         let origin = self.pointer.mouse;
+        if self.panels.sidebar.view == crate::layout::SidebarView::Notes
+            && self.layout.sidebar.contains(origin.0, origin.1)
+        {
+            self.notes.scroll = (self.notes.scroll - dy).clamp(0.0, self.notes.max_scroll);
+            self.request_redraw();
+            return;
+        }
         let target = self.scroll_target_at(origin.0, origin.1);
         // 滚轮和触控板由用户直接控制：该区域的跳转过渡停在屏幕上显示的位置，从该位置继续。
         self.settle_glide_of(target);

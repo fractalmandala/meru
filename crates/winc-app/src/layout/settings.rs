@@ -530,6 +530,8 @@ pub enum Setting {
     RemoteGitIdentity,
     /// 所有远端主机默认的服务程序安装目录（`remote.serverDir`）。
     RemoteServerDir,
+    /// Folder for quick notes and Hungnotes (`files.notesDir`).
+    NotesDir,
     /// 所有远端主机默认的环境变量（`remote.env` 中的一项），右侧填写值。
     RemoteEnv(&'static str),
     /// 「默认环境变量」一组末尾的「添加变量…」：按「名称=值」填写一项。

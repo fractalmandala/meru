@@ -70,6 +70,17 @@ pub(super) fn draw_view_tabs(app: &App, frame: &mut Frame<'_>) {
         frame.rect_clipped(slot.inset(0.5, 0.5), RADIUS_ROW - 0.5, raised, clip);
     }
 
+    if let Some(&(rect, _)) = tabs.first() {
+        let add = Rect::new(rect.x - 28.0, rect.y, 22.0, rect.h);
+        if add.x > app.layout.sidebar_button.right() {
+            let hot = app.pointer.hover == Hover::NotesAdd;
+            if hot {
+                frame.rect_clipped(add, 4.0, p.hover, clip);
+            }
+            icons::plus(frame, center(add), 11.0, p.text_muted, clip);
+        }
+    }
+
     for &(rect, view) in &tabs {
         let on = app.panels.sidebar.view == view;
         let hovered = app.pointer.hover == Hover::ViewTab(view);
@@ -99,6 +110,7 @@ pub(super) fn draw_view_tabs(app: &App, frame: &mut Frame<'_>) {
             SidebarView::Files => icons::files(frame, center(rect), scale, color, clip),
             SidebarView::Search => icons::search(frame, center(rect), scale, color, clip),
             SidebarView::Commit => icons::git(frame, center(rect), scale, color, clip),
+            SidebarView::Notes => icons::hungnotes_tool(frame, center(rect), color, clip),
         }
         if view == SidebarView::Commit && share >= 1.0 && app.commit_count_text().is_some() {
             draw_change_dot(frame, p, rect, base, clip);

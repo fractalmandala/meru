@@ -135,6 +135,8 @@ pub enum SidebarView {
     ///
     /// 只在 Git 模块开着、目录在仓库里时有。
     Commit,
+    /// Virtual notes tree: markdown folders from `.fdesign-md.yaml`.
+    Notes,
 }
 
 impl SidebarView {
@@ -148,6 +150,7 @@ impl SidebarView {
             SidebarView::Commit => {
                 with_key(t!("workspace-sidebar-commit"), Some(Action::ShowCommit))
             }
+            SidebarView::Notes => "Notes".to_owned(),
         }
     }
 }

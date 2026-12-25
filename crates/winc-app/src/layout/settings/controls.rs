@@ -14,6 +14,7 @@ impl Setting {
                 | Setting::EditorRulers
                 | Setting::WordSeparators
                 | Setting::FilesExclude
+                | Setting::NotesDir
                 | Setting::GithubToken
                 | Setting::RemoteServerDir
                 | Setting::RemoteEnv(_)
@@ -241,6 +242,7 @@ impl Setting {
             | Setting::EditorRulers
             | Setting::WordSeparators
             | Setting::FilesExclude
+            | Setting::NotesDir
             | Setting::PiBinary
             | Setting::PiProvider
             | Setting::PiModel

@@ -81,12 +81,7 @@ impl Default for HungnotesState {
 }
 
 fn default_notes_dir() -> PathBuf {
-    if let Ok(home) = std::env::var("HOME")
-        && !home.is_empty()
-    {
-        return PathBuf::from(home).join(".hungnotes");
-    }
-    PathBuf::from(".hungnotes")
+    crate::app::workspace::notes::quicknotes_dir(None)
 }
 
 /// Format today's local (or UTC fallback) date as `YYYY-MM-DD` without external crates.
@@ -178,6 +173,7 @@ fn list_notes(dir: &Path) -> Vec<NoteEntry> {
     clippy::disallowed_methods,
     reason = "Hungnotes creates and writes local scratchpad files in ~/.hungnotes"
 )]
+#[allow(dead_code, reason = "kept for a dated reuse path; new notes use a timestamp name")]
 fn next_dated_filename(dir: &Path) -> String {
     ensure_dir(dir);
     let base = today_date_string();
@@ -228,13 +224,11 @@ impl HungnotesState {
         }
         self.initialized = true;
         ensure_dir(&self.dir);
-        let filename = next_dated_filename(&self.dir);
-        let path = self.dir.join(&filename);
-        if !path.exists() {
-            let _ = fs::write(&path, DEFAULT_TEMPLATE);
-        }
-        self.load_file(&filename);
         self.refresh_notes();
+        let latest = self.notes.first().map(|note| note.filename.clone());
+        if let Some(latest) = latest {
+            self.load_file(&latest);
+        }
     }
 
     /// Refresh the sorted list of `.md` notes in `~/.hungnotes`.

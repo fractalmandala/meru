@@ -1230,6 +1230,7 @@ const KEYBOARD: &[Field] = &[
 
 /// `files` 一节，用户配置和项目配置共用。
 pub(super) const FILES: &[Field] = &[
+    string_field!("notesDir", notes_dir),
     bool_field!("trimTrailingWhitespace", files_trim_trailing_whitespace),
     bool_field!("insertFinalNewline", files_insert_final_newline),
     Field {

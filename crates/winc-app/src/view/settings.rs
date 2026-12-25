@@ -1053,6 +1053,10 @@ fn draw_field(app: &mut App, frame: &mut Frame<'_>, row: &SettingRow, clip: Rect
             (None, t!("settings-terminal-shell-placeholder"))
         }
         Setting::RemoteServerDir => (app.host_value(row.setting), "~/.winc-server"),
+        Setting::NotesDir => (
+            app.config.notes_dir.clone(),
+            "ars-docs/alldocs/00quicknotes",
+        ),
         Setting::RemoteEnv(_) => (app.host_value(row.setting), ""),
         Setting::AddRemoteEnv => (None, t!("settings-host-env-placeholder")),
         Setting::HostServerDir => (

@@ -301,6 +301,15 @@ impl App {
             _ => {}
         }
 
+        if self.notes_add_rect().is_some_and(|rect| rect.contains(x, y)) {
+            return Hover::NotesAdd;
+        }
+        if self.panels.sidebar.view == crate::layout::SidebarView::Notes
+            && let Some(index) = hit(&self.hits.notes, x, y)
+        {
+            return Hover::NotesRow(index);
+        }
+
         match self.target_at(x, y) {
             Target::WindowControl(control) => Hover::WindowControl(control),
             Target::ResizeEdge(direction) => Hover::ResizeEdge(direction),

@@ -149,6 +149,21 @@ impl App {
         self.end_pane_hold_of(button);
         let pressed_tab = self.pointer.pressed_tab.take();
         let (x, y) = self.pointer.mouse;
+        if button == MouseButton::Left && self.notes_add_rect().is_some_and(|rect| rect.contains(x, y))
+        {
+            self.new_quick_note();
+            return;
+        }
+        if button == MouseButton::Left
+            && self.panels.sidebar.view == crate::layout::SidebarView::Notes
+            && let Some(index) = hit(&self.hits.notes, x, y)
+            && let Some(row) = self.notes.rows.get(index).cloned()
+        {
+            if let crate::app::workspace::notes::NotesRow::File { path, .. } = row {
+                self.open_path(&path);
+            }
+            return;
+        }
         // 就地重命名期间的按下先确认重命名；等待应答时语言提示卡片上的按下不起作用：快速修复的
         // 编辑会被拒绝。
         if self.lsp_renaming() {

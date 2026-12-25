@@ -35,6 +35,7 @@ impl Setting {
             Setting::CloseWhenEmpty => Some(t!("settings-close-when-empty-desc")),
             Setting::RestoreFolder => Some(t!("settings-restore-folder-desc")),
             Setting::StartupView => Some(t!("settings-startup-view-desc")),
+            Setting::NotesDir => Some(t!("settings-notes-dir-desc")),
             Setting::CopyPathSeparator => Some(t!("settings-copy-path-separator-desc")),
             Setting::CopyRelativePathSeparator => {
                 Some(t!("settings-copy-relative-path-separator-desc"))

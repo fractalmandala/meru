@@ -22,6 +22,7 @@ pub(super) mod files;
 pub(super) mod folders;
 pub(super) mod global;
 pub(super) mod loading;
+pub(crate) mod notes;
 pub(super) mod outline;
 pub(super) mod timeline;
 pub(crate) mod panes;

@@ -10,6 +10,10 @@ pub enum Hover {
     Outline(OutlineTarget),
     /// 大纲下方文件时间线的标题行或一条提交。
     Timeline(crate::app::TimelineTarget),
+    /// A row in the notes virtual tree.
+    NotesRow(usize),
+    /// The add-note button.
+    NotesAdd,
     /// 编辑区右侧的缩略图。
     Minimap,
     /// 应用绘制的标题栏上的窗口按钮。

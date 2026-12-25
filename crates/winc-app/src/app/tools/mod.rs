@@ -518,7 +518,15 @@ impl App {
     pub(in crate::app) fn init_tool_state(&mut self, kind: ToolKind) {
         match kind {
             ToolKind::OklchLab => {}
-            ToolKind::Hungnotes => self.tools.hungnotes.ensure_initialized(),
+            ToolKind::Hungnotes => {
+                let dir = self.notes_dir();
+                let notes = &mut self.tools.hungnotes;
+                if notes.dir != dir {
+                    notes.dir = dir;
+                    notes.initialized = false;
+                }
+                notes.ensure_initialized();
+            }
             ToolKind::Fractalstyler => {
                 self.load_saved_fractalstyler();
                 let root = self.editor.root().map(PathBuf::from);

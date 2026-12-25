@@ -243,6 +243,7 @@ fn plain_text(config: &mut Config, setting: Setting) -> &mut Option<String> {
         Setting::MarkdownImageFolder => &mut config.markdown_image_folder,
         Setting::MarkdownImageName => &mut config.markdown_image_name,
         Setting::TerminalStartFolder => &mut config.terminal_start_folder,
+        Setting::NotesDir => &mut config.notes_dir,
         _ => &mut config.word_separators,
     }
 }

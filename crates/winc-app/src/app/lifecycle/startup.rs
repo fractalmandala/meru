@@ -82,6 +82,7 @@ impl App {
             themes_edited_at: None,
             design_probe: false,
             design_probe_note: String::new(),
+            notes: Default::default(),
             fonts,
             metrics,
             focus: Focus::Editor,

@@ -312,7 +312,7 @@ impl App {
         }
         self.folder_opened();
         let focus = match self.panels.sidebar.view {
-            SidebarView::Files => Focus::Tree,
+            SidebarView::Files | SidebarView::Notes => Focus::Tree,
             SidebarView::Search => Focus::GlobalQuery,
             SidebarView::Commit => self.commit_view_focus(),
         };

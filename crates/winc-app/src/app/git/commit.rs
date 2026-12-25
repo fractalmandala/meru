@@ -1116,6 +1116,7 @@ impl App {
         if self.git.root.is_some() {
             views.push(crate::layout::SidebarView::Commit);
         }
+        views.push(crate::layout::SidebarView::Notes);
         views
     }
 
@@ -1143,7 +1144,9 @@ impl App {
                 .module_fx
                 .commit_tab
                 .share(self.git.root.is_some()),
-            _ => 1.0,
+            crate::layout::SidebarView::Files
+            | crate::layout::SidebarView::Search
+            | crate::layout::SidebarView::Notes => 1.0,
         }
     }
 
