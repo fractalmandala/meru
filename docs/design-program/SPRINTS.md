@@ -18,5 +18,5 @@ Each row is one sprint. The status values are `spec ready`, `approved`, `in prog
 | 004 | E-03, E-04, E-05 | Panel shortcuts, tool tabs in the panels, and a saved styles folder | done | [spec](../specs/sprint-004-panels-and-styles-folder/spec.md) | [report](../reports/sprint-004-panels-and-styles-folder.md) | [test report](../test-reports/sprint-004-panels-and-styles-folder.md) | 1.1G | 12G, then 6.3G (incremental deleted); after the live check: 1.1G (`target/debug` deleted) | `fd8b65f` |
 | 005 | X-01 | Meru Canvas, a personal Doop built into Meru | closed by the owner | [spec](../specs/sprint-005-personal-doop/spec.md) | [report](../reports/sprint-005-personal-doop.md) | [test report](../test-reports/sprint-005-personal-doop.md) | 1.1G | 9.5G, 1.6G after deleting target/debug | `804d764`, fixes `df194cb`, key change `0b42f34` |
 | 006a | X-03 | Live frames of the Svelte app on the canvas | verified; dev-server change approved, implementing | [spec](../specs/sprint-006a-live-frames/spec.md) | | | | | |
-| 006b | X-03 | Select and edit a live frame through Meru | paused by the Sheet pivot (2026-12-25) | [spec](../specs/sprint-006b-live-frames-link/spec.md) | | | | | |
-| 007 | X-06 | Meru Canvas on Sheet | spec ready | [spec](../specs/sprint-007-sheet-canvas/spec.md) | | | | | |
+| 006b | X-03 | Select and edit a live frame through Meru | paused by the canvas pivot (2026-12-25) | [spec](../specs/sprint-006b-live-frames-link/spec.md) | | | | | |
+| 007 | X-06 | Meru Canvas | spec ready | [spec](../specs/sprint-007-meru-canvas/spec.md) | | | | | |
