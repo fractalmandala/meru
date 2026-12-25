@@ -247,6 +247,8 @@ pub struct Hits {
     pub(crate) notes: Vec<(Rect, usize)>,
     /// The add-note button in the notes header.
     pub(crate) notes_add: Option<Rect>,
+    /// The sort toggle button in the notes header.
+    pub(crate) notes_sort: Option<Rect>,
 }
 
 impl Hits {
@@ -329,6 +331,7 @@ impl Hits {
             http_runs,
             notes,
             notes_add,
+            notes_sort,
             tools,
             design,
         } = self;
@@ -409,6 +412,7 @@ impl Hits {
         http_runs.clear();
         notes.clear();
         *notes_add = None;
+        *notes_sort = None;
         design.clear();
     }
 }

@@ -547,6 +547,8 @@ pub struct Config {
     pub files_exclude: Option<Vec<String>>,
     /// Folder for new quick notes and the Hungnotes panel. Empty uses the default quick-notes folder.
     pub notes_dir: Option<String>,
+    /// Notes tree file order: `"name"` (default) or `"modified"` (newest first).
+    pub notes_sort: Option<String>,
     /// 保存时是否删除行尾空白（`files.trimTrailingWhitespace`），默认为否；Markdown 文件不删，
     /// `.editorconfig` 写了的以它为准。
     pub files_trim_trailing_whitespace: Option<bool>,

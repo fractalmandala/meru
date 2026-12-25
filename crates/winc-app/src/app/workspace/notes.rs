@@ -57,6 +57,40 @@ const MAX_DIRS: usize = 400_000;
 /// Group labels that start collapsed.
 const GROUPS: [&str; 6] = ["Fdesign", "Projects", "Wiki", "Archive", "Notes", "Other"];
 
+/// File order in the notes tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NotesSort {
+    /// Alphabetical by name (the file tree's default).
+    #[default]
+    Name,
+    /// Most recently modified first.
+    Modified,
+}
+
+impl NotesSort {
+    fn parse(value: Option<&str>) -> Self {
+        match value {
+            Some("modified") => NotesSort::Modified,
+            _ => NotesSort::Name,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            NotesSort::Name => "name",
+            NotesSort::Modified => "modified",
+        }
+    }
+
+    /// Short label for the header toggle.
+    pub fn label(self) -> &'static str {
+        match self {
+            NotesSort::Name => "A-Z",
+            NotesSort::Modified => "Recent",
+        }
+    }
+}
+
 /// One row in the notes sidebar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotesRow {
@@ -552,6 +586,23 @@ impl App {
         quicknotes_dir(self.config.notes_dir.as_deref())
     }
 
+    /// The configured notes file order.
+    pub(crate) fn notes_sort(&self) -> NotesSort {
+        NotesSort::parse(self.config.notes_sort.as_deref())
+    }
+
+    /// Flip the notes file order, remember it, and rescan with the new order.
+    pub(crate) fn toggle_notes_sort(&mut self) {
+        let next = match self.notes_sort() {
+            NotesSort::Name => NotesSort::Modified,
+            NotesSort::Modified => NotesSort::Name,
+        };
+        self.config.notes_sort = Some(next.as_str().to_owned());
+        self.save_config();
+        self.rescan_notes();
+        self.request_redraw();
+    }
+
     /// The add-note button, left of the sidebar view tabs.
     pub(crate) fn notes_add_rect(&self) -> Option<Rect> {
         let (rect, _) = self.sidebar_tabs().into_iter().next()?;
@@ -588,7 +639,7 @@ impl App {
             }
             if !self.notes.index.roots.is_empty() {
                 let roots: Vec<PathBuf> = self.notes.index.roots.iter().cloned().collect();
-                self.notes.model = rows_for_roots(&roots, &self.notes_dir(), &home());
+                self.notes.model = rows_for_roots(&roots, &self.notes_dir(), &home(), self.notes_sort());
                 self.notes.scanned = true;
                 self.notes.rebuild_visible();
             }
@@ -600,6 +651,7 @@ impl App {
         let notes_dir = self.notes_dir();
         let mut index = self.notes.index.clone();
         let home_dir = home();
+        let sort = self.notes_sort();
         std::thread::spawn(move || {
             let bases: Vec<PathBuf> = bases;
             let (roots, read) = run_pass(&bases, &mut index, false);
@@ -607,7 +659,7 @@ impl App {
             if changed && let Some(path) = index_path() {
                 index.save(&path);
             }
-            let rows = rows_for_roots(&roots, &notes_dir, &home_dir);
+            let rows = rows_for_roots(&roots, &notes_dir, &home_dir, sort);
             let _ = tx.send((rows, index));
         });
         self.notes.receiver = Some(rx);
@@ -789,7 +841,7 @@ fn ensure_marker(dir: &Path) {
 
 /// Rows for all found roots, grouped. Notes and Other are appended last, in
 /// the order the spec lists the groups.
-fn rows_for_roots(roots: &[PathBuf], notes_dir: &Path, home_dir: &Path) -> Vec<NotesRow> {
+fn rows_for_roots(roots: &[PathBuf], notes_dir: &Path, home_dir: &Path, sort: NotesSort) -> Vec<NotesRow> {
     let mut rows = Vec::new();
     let group = |rows: &mut Vec<NotesRow>, label: &'static str, keep: &dyn Fn(&Path) -> bool| {
         rows.push(NotesRow::Group(label));
@@ -802,7 +854,7 @@ fn rows_for_roots(roots: &[PathBuf], notes_dir: &Path, home_dir: &Path) -> Vec<N
                 path: root.clone(),
                 depth: 1,
             });
-            collection_rows(&spec, rows);
+            collection_rows(&spec, rows, sort);
         }
     };
     group(&mut rows, "Fdesign", &|p| {
@@ -821,12 +873,12 @@ fn rows_for_roots(roots: &[PathBuf], notes_dir: &Path, home_dir: &Path) -> Vec<N
         path: notes_dir.to_path_buf(),
         depth: 1,
     });
-    for file in markdown_in(notes_dir, false) {
+    for file in markdown_in(notes_dir, false, sort) {
         rows.push(file_row(file, 2));
     }
     rows.push(NotesRow::Group("Other"));
     for dir in [home_dir.join("Downloads"), home_dir.join("Desktop")] {
-        for file in markdown_in(&dir, false) {
+        for file in markdown_in(&dir, false, sort) {
             rows.push(file_row(file, 1));
         }
     }
@@ -834,9 +886,9 @@ fn rows_for_roots(roots: &[PathBuf], notes_dir: &Path, home_dir: &Path) -> Vec<N
 }
 
 /// The files and included folders of one collection, under its folder row.
-fn collection_rows(spec: &Applicable, rows: &mut Vec<NotesRow>) {
+fn collection_rows(spec: &Applicable, rows: &mut Vec<NotesRow>, sort: NotesSort) {
     if spec.files {
-        for file in markdown_in(&spec.path, false) {
+        for file in markdown_in(&spec.path, false, sort) {
             if !spec.excluded(file_name(&file)) {
                 rows.push(file_row(file, 2));
             }
@@ -861,7 +913,7 @@ fn collection_rows(spec: &Applicable, rows: &mut Vec<NotesRow>) {
                 path: child.clone(),
                 depth: 2,
             });
-            for file in markdown_in(&child, true) {
+            for file in markdown_in(&child, true, sort) {
                 rows.push(file_row(file, 3));
             }
         }
@@ -894,11 +946,11 @@ fn collection_rows(spec: &Applicable, rows: &mut Vec<NotesRow>) {
             });
             let last = i + 1 == parts.len();
             if last {
-                for file in markdown_in(&cur, true) {
+                for file in markdown_in(&cur, true, sort) {
                     rows.push(file_row(file, depth + 1));
                 }
             } else {
-                for file in markdown_in(&cur, false) {
+                for file in markdown_in(&cur, false, sort) {
                     rows.push(file_row(file, depth + 1));
                 }
             }
@@ -941,11 +993,22 @@ fn under(path: &Path, root: &Path) -> bool {
     path.starts_with(root)
 }
 
-fn markdown_in(dir: &Path, nested: bool) -> Vec<PathBuf> {
+fn markdown_in(dir: &Path, nested: bool, sort: NotesSort) -> Vec<PathBuf> {
     let mut out = Vec::new();
     collect_md(dir, nested, 0, &mut out);
-    out.sort();
+    match sort {
+        NotesSort::Name => out.sort(),
+        NotesSort::Modified => out.sort_by(|a, b| {
+            modified_stamp(b)
+                .cmp(&modified_stamp(a))
+                .then_with(|| a.cmp(b))
+        }),
+    }
     out
+}
+
+fn modified_stamp(path: &Path) -> u64 {
+    stamp(path)
 }
 
 fn collect_md(dir: &Path, nested: bool, depth: u8, out: &mut Vec<PathBuf>) {
@@ -1014,7 +1077,7 @@ pub fn row_rect(list: Rect, index: usize, scroll: f32, row_h: f32) -> Rect {
 fn scan(home_dir: &Path, notes_dir: &Path) -> Vec<NotesRow> {
     let mut index = IndexData::default();
     let (roots, _) = run_pass(&search_bases(home_dir), &mut index, true);
-    rows_for_roots(&roots, notes_dir, home_dir)
+    rows_for_roots(&roots, notes_dir, home_dir, NotesSort::Name)
 }
 
 #[cfg(test)]
@@ -1067,6 +1130,42 @@ mod tests {
         assert!(names.iter().any(|n| n == "kept"), "{names:?}");
         assert!(!names.iter().any(|n| n == "gone"), "{names:?}");
         assert!(!names.iter().any(|n| n == "Gone"), "{names:?}");
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    /// Modified order puts the newest file first; name order is alphabetical.
+    #[test]
+    fn modified_sort_is_newest_first() {
+        use std::time::{Duration, SystemTime};
+
+        let home = std::env::temp_dir().join(format!("meru-notes-sort-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let base = home.join("wiki");
+        write(&base.join("aaa.md"), "old");
+        write(&base.join("zzz.md"), "new");
+        write(
+            &base.join(".fdesign-md.yaml"),
+            "version: 1\ntitle: Wiki\nfiles: true\n",
+        );
+        let set_old = |path: &Path| {
+            let file = fs::OpenOptions::new().write(true).open(path).unwrap();
+            file.set_times(
+                fs::FileTimes::new().set_modified(SystemTime::now() - Duration::from_secs(3600)),
+            )
+            .unwrap();
+        };
+        set_old(&base.join("aaa.md"));
+        let names = |sort: NotesSort| -> Vec<String> {
+            rows_for_roots(&[base.clone()], &home.join("q"), &home, sort)
+                .iter()
+                .filter_map(|r| match r {
+                    NotesRow::File { name, .. } if name.ends_with(".md") => Some(name.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(names(NotesSort::Name), ["aaa.md", "zzz.md"]);
+        assert_eq!(names(NotesSort::Modified), ["zzz.md", "aaa.md"]);
         let _ = fs::remove_dir_all(&home);
     }
 

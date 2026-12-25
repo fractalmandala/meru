@@ -156,6 +156,13 @@ impl App {
         }
         if button == MouseButton::Left
             && self.panels.sidebar.view == crate::layout::SidebarView::Notes
+            && self.hits.notes_sort.is_some_and(|rect| rect.contains(x, y))
+        {
+            self.toggle_notes_sort();
+            return;
+        }
+        if button == MouseButton::Left
+            && self.panels.sidebar.view == crate::layout::SidebarView::Notes
             && self.notes_filter_rect().contains(x, y)
         {
             self.set_focus(Focus::NotesFilter);

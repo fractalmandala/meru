@@ -10,7 +10,7 @@ use crate::app::{App, Focus, Hover};
 use crate::icons;
 use crate::theme::{TREE_INDENT, TREE_ROW};
 
-use super::super::{center, draw_bar_field, draw_file_icon, icon_center_y, ui_text};
+use super::super::{center, draw_bar_field, draw_file_icon, icon_center_y, ui_text, ui_text_small};
 
 pub(in crate::view) fn draw_notes(app: &mut App, frame: &mut Frame<'_>) {
     app.ensure_notes();
@@ -25,9 +25,28 @@ pub(in crate::view) fn draw_notes(app: &mut App, frame: &mut Frame<'_>) {
     );
     frame.surface_clipped(list, 0.0, p.sidebar_bg, sidebar);
 
-    // Filter field at the top of the list.
+    // Filter field at the top of the list, with the sort toggle at its right.
     let field_h = 26.0;
-    let field_rect = app.notes_filter_rect();
+    let full_rect = app.notes_filter_rect();
+    let sort_w = 58.0;
+    let field_rect = Rect::new(full_rect.x, full_rect.y, (full_rect.w - sort_w - 8.0).max(40.0), field_h);
+    let sort_rect = Rect::new(field_rect.right() + 8.0, full_rect.y, sort_w, field_h);
+    let (mx, my) = app.mouse();
+    let sort_hot = sort_rect.contains(mx, my);
+    frame.rect_clipped(sort_rect, 4.0, if sort_hot { p.hover } else { p.border }, list);
+    frame.surface_clipped(sort_rect.inset(1.0, 1.0), 3.0, p.group_bg, list);
+    let sort_label = app.notes_sort().label();
+    let label_w = frame.measure(cpui_render::Font::ui(app.fonts.ui_small), sort_label);
+    ui_text_small(
+        frame,
+        app,
+        sort_rect.x + (sort_rect.w - label_w) / 2.0,
+        sort_rect,
+        sort_label,
+        p.text,
+        list,
+    );
+    app.hits.notes_sort = Some(sort_rect);
     let focused = app.focus == Focus::NotesFilter;
     {
         let border = if focused { p.accent } else { p.border };
