@@ -265,6 +265,7 @@ impl Action {
             ToggleProblems => t!("cmd-toggle-problems"),
             ToggleChat => t!("cmd-toggle-chat"),
             ToggleLiveThemer => t!("cmd-toggle-livethemer"),
+            ToggleDesignProbe => t!("cmd-toggle-design-probe"),
             OklchLoadSelection => t!("cmd-oklch-load-selection"),
             IncreaseFontSize => t!("cmd-increase-font-size"),
             DecreaseFontSize => t!("cmd-decrease-font-size"),

@@ -757,6 +757,7 @@ impl App {
             ToggleLiveThemer => {
                 self.toggle_tool_tab(crate::app::tools::ToolKind::LiveThemer);
             }
+            ToggleDesignProbe => self.toggle_design_probe(),
             OklchLoadSelection => self.oklch_load_selection(),
             ToggleTerminal => self.toggle_terminal(),
             ToggleTerminalPanel => self.click_terminal_button(),

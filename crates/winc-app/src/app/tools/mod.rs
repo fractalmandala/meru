@@ -335,6 +335,8 @@ pub enum ToolHit {
     LiveThemerPanel,
     /// Live Themer live-mode switch.
     LiveThemerToggle,
+    /// Live Themer design-probe switch.
+    LiveThemerProbe,
     /// Live Themer color box of the variable row at index.
     LiveThemerVar(usize),
     /// Live Themer save-over-the-active-theme-file button.
@@ -859,6 +861,7 @@ impl App {
 
             ToolHit::LiveThemerPanel
             | ToolHit::LiveThemerToggle
+            | ToolHit::LiveThemerProbe
             | ToolHit::LiveThemerVar(_)
             | ToolHit::LiveThemerSave
             | ToolHit::LiveThemerNewField
@@ -1143,6 +1146,7 @@ impl App {
             ToolHit::ChatModel => "Model",
             ToolHit::ChatThinking => "Thinking level",
             ToolHit::LiveThemerToggle => "Live editing of the active theme",
+            ToolHit::LiveThemerProbe => "Name the widget under the pointer",
             ToolHit::LiveThemerSave => "Save over the active theme file",
             ToolHit::LiveThemerNewSave => "Save the live colors as a new theme",
             ToolHit::LiveThemerVar(_) => "Pick this color",

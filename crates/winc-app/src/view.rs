@@ -30,6 +30,7 @@ pub(crate) mod canvas;
 mod card;
 mod controls;
 mod design;
+mod design_probe;
 mod dialog;
 mod diff;
 mod editor;
@@ -168,7 +169,34 @@ fn draw_tab_drop(app: &App, frame: &mut Frame<'_>) {
 /// 快速打开卡片、提示条等浮层；设置浮层打开时覆盖整个窗口并直接返回，其余情况最后绘制悬停提示。
 pub fn draw(app: &mut App, frame: &mut Frame<'_>) {
     draw_contents(app, frame);
+    draw_design_probe(app, frame);
     draw_linux_window_border(app, frame);
+}
+
+/// The design probe card, on top of the editor and of Design mode.
+fn draw_design_probe(app: &mut App, frame: &mut Frame<'_>) {
+    if !app.design_probe {
+        return;
+    }
+    let Some(probe) = crate::app::design_probe::of_hover(app.pointer.hover) else {
+        return;
+    };
+    let (x, y) = app.mouse();
+    let p = &*app.palette;
+    design_probe::draw_card(
+        frame,
+        probe,
+        (x, y),
+        app.layout.window,
+        design_probe::Ink {
+            bg: p.popup_bg,
+            text: p.text,
+            muted: p.text_muted,
+            border: p.popup_border,
+            ui: app.fonts.ui_small,
+        },
+    );
+    app.note_design_probe(&probe.text());
 }
 
 /// Linux 自绘无边框窗口在非最大化/非全屏时没有系统边框与阴影，在最外圈绘制 1 像素边框与

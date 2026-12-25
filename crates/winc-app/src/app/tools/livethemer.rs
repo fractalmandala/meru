@@ -146,6 +146,7 @@ impl App {
                 self.set_focus(Focus::Tool(ToolFocus::LiveThemerPanel));
             }
             ToolHit::LiveThemerToggle => self.live_themer_toggle(),
+            ToolHit::LiveThemerProbe => self.toggle_design_probe(),
             ToolHit::LiveThemerVar(index) => {
                 self.set_focus(Focus::Tool(ToolFocus::LiveThemerPanel));
                 self.live_themer_sync();

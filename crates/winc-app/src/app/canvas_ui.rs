@@ -248,6 +248,8 @@ pub(crate) struct CanvasUi {
     pub new_frame_rect: Option<Rect>,
     /// The canvas area's screen rect, filled by the view each draw.
     pub canvas_rect: Rect,
+    /// Last pointer position, in logical points. The design probe reads this.
+    pub pointer: (f32, f32),
     /// A move/resize preview rect while dragging, in page coordinates.
     pub drag_preview: Option<(NodeId, [f32; 4])>,
     service: Option<CanvasService>,
@@ -292,6 +294,7 @@ impl CanvasUi {
             export_rect: None,
             new_frame_rect: None,
             canvas_rect: Rect::default(),
+            pointer: (0.0, 0.0),
             drag_preview: None,
             service: None,
             undo_stack: Vec::new(),

@@ -507,6 +507,12 @@ pub(crate) struct Look {
     pub on_accent: Color,
     /// Lines and the log's box.
     pub border: Color,
+    /// Interface font size, the same `ViewFonts::ui` the editor uses.
+    pub ui: f32,
+    /// Secondary font size, the same `ViewFonts::ui_small` the editor uses.
+    pub ui_small: f32,
+    /// Design probe is on in the code window.
+    pub probe: bool,
 }
 
 impl Look {
@@ -520,6 +526,9 @@ impl Look {
             accent: palette.accent,
             on_accent: palette.text_on_accent,
             border: palette.border,
+            ui: 13.0,
+            ui_small: 11.0,
+            probe: false,
         }
     }
 }
@@ -533,6 +542,9 @@ const FALLBACK: Look = Look {
     accent: Color::hex(0x3574f0),
     on_accent: Color::hex(0xffffff),
     border: Color::hex(0x393b40),
+    ui: 13.0,
+    ui_small: 11.0,
+    probe: false,
 };
 
 /// A CSS color.
@@ -1661,7 +1673,9 @@ impl Canvas {
                     let scale = open.window.scale_factor() as f32;
                     self.cursor = to_logical(position.x as f32, position.y as f32, scale);
                     let (x, y) = self.cursor;
-                    if self.native_ui.drag_to(x, y) {
+                    self.native_ui.pointer = (x, y);
+                    let dragged = self.native_ui.drag_to(x, y);
+                    if dragged || self.look.is_some_and(|look| look.probe) {
                         self.request_native_redraw();
                     }
                 }
@@ -1911,7 +1925,11 @@ impl App {
 
     /// The look of this window, for the canvas window.
     pub(crate) fn canvas_look(&self) -> Look {
-        Look::of(&self.palette)
+        let mut look = Look::of(&self.palette);
+        look.ui = self.fonts.ui;
+        look.ui_small = self.fonts.ui_small;
+        look.probe = self.design_probe;
+        look
     }
 }
 

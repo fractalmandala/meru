@@ -257,6 +257,7 @@ impl Action {
             ToggleProblems => "Toggle Problems",
             ToggleChat => "Toggle Agent Chat",
             ToggleLiveThemer => "Toggle Live Themer",
+            ToggleDesignProbe => "Toggle Design Probe",
             OklchLoadSelection => "OKLCH Lab: Load Color at Cursor",
             IncreaseFontSize => "Increase Font Size",
             DecreaseFontSize => "Decrease Font Size",

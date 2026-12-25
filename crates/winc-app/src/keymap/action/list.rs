@@ -258,6 +258,7 @@ pub const ACTIONS: &[Action] = {
         ToggleProblems,
         ToggleChat,
         ToggleLiveThemer,
+        ToggleDesignProbe,
         OklchLoadSelection,
         IncreaseFontSize,
         DecreaseFontSize,

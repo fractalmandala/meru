@@ -540,4 +540,5 @@ cmd-toggle-fractalstyler = Toggle Fractalstyler
 cmd-toggle-problems = Toggle Problems
 cmd-toggle-chat = Toggle Agent Chat
 cmd-toggle-livethemer = Toggle Live Themer
+cmd-toggle-design-probe = Toggle Design Probe
 cmd-oklch-load-selection = OKLCH Lab: Load Color at Cursor

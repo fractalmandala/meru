@@ -80,6 +80,8 @@ impl App {
             palette,
             themes,
             themes_edited_at: None,
+            design_probe: false,
+            design_probe_note: String::new(),
             fonts,
             metrics,
             focus: Focus::Editor,

@@ -347,6 +347,8 @@ pub enum Action {
     ToggleChat,
     /// 打开或关闭 Live Themer 实时改色面板。
     ToggleLiveThemer,
+    /// Show or hide the design probe card in the editor, Design mode, and Canvas.
+    ToggleDesignProbe,
     /// 从当前编辑器选区或光标处读取颜色到 OKLCH Lab。
     OklchLoadSelection,
     IncreaseFontSize,

@@ -14,6 +14,7 @@ pub(crate) mod canvas;
 pub(crate) mod canvas_agent;
 pub(crate) mod canvas_ui;
 pub mod design;
+pub(crate) mod design_probe;
 pub(crate) mod diff;
 pub(crate) mod editor;
 mod fields;
@@ -992,6 +993,11 @@ pub struct App {
     pub(crate) themes: Arc<Themes>,
     /// 最近一次在本窗口修改主题文件后重新读取目录的时刻。
     pub(crate) themes_edited_at: Option<Instant>,
+    /// Design probe is on: a card names the widget under the pointer in the editor,
+    /// Design mode, and the Canvas window.
+    pub(crate) design_probe: bool,
+    /// Last text written for the agent (`design-probe.txt`).
+    pub(crate) design_probe_note: String,
     /// 当前主题的颜色。
     pub palette: Arc<Palette>,
     /// 界面字体和等宽字体的字体、字号。

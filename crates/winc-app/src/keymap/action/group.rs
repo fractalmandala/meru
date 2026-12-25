@@ -238,6 +238,7 @@ impl Action {
             | ToggleProblems
             | ToggleChat
             | ToggleLiveThemer
+            | ToggleDesignProbe
             | OklchLoadSelection
             | IncreaseFontSize
             | DecreaseFontSize

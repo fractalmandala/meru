@@ -32,7 +32,7 @@ fn draw_field_text(
     input: &Rect,
     value: &str,
 ) {
-    let font = Font::ui(12.0);
+    let font = Font::ui(look.ui);
     let inner_w = (input.w - 12.0).max(0.0);
     let focused = ui.focused_field == Some(field);
     let caret = if focused {
@@ -157,6 +157,23 @@ pub(crate) fn draw(ui: &mut CanvasUi, look: &Look, frame: &mut Frame<'_>, size: 
         frame,
         Rect::new(canvas_rect.right(), 0.0, inspector_w, h),
     );
+    if look.probe
+        && let Some(probe) = crate::app::design_probe::of_canvas(ui, ui.pointer.0, ui.pointer.1)
+    {
+        super::design_probe::draw_card(
+            frame,
+            probe,
+            ui.pointer,
+            whole,
+            super::design_probe::Ink {
+                bg: look.bg,
+                text: look.text,
+                muted: look.muted,
+                border: look.border,
+                ui: look.ui_small,
+            },
+        );
+    }
 }
 
 fn draw_surface(ui: &CanvasUi, look: &Look, frame: &mut Frame<'_>, area: Rect) {
@@ -241,19 +258,19 @@ fn draw_surface(ui: &CanvasUi, look: &Look, frame: &mut Frame<'_>, area: Rect) {
                 .map(String::as_str)
                 .unwrap_or(id);
             let label_y = (visible.y - 6.0).max(area.y + 12.0);
-            frame.text(Font::ui(11.0), (visible.x, label_y), name, look.text, area);
+            frame.text(Font::ui(look.ui_small), (visible.x, label_y), name, look.text, area);
         }
     }
 
     if let Some(error) = &ui.error
         && error != crate::app::canvas_ui::RETRY_MARKER
     {
-        draw_error(frame, area, error);
+        draw_error(frame, look, area, error);
     } else if ui.document.is_none() && ui.error.is_none() {
         let msg = "Open a project, then choose Canvas (⌘Y).";
-        let tw = frame.measure(Font::ui(13.0), msg);
+        let tw = frame.measure(Font::ui(look.ui), msg);
         frame.text(
-            Font::ui(13.0),
+            Font::ui(look.ui),
             (
                 area.x + ((area.w - tw) / 2.0).max(8.0),
                 area.y + area.h / 2.0,
@@ -281,18 +298,18 @@ fn placeholder(frame: &mut Frame<'_>, rect: Rect, clip: Rect, look: &Look, label
     );
 }
 
-fn draw_error(frame: &mut Frame<'_>, area: Rect, error: &str) {
+fn draw_error(frame: &mut Frame<'_>, look: &Look, area: Rect, error: &str) {
     let cx = area.x + area.w / 2.0;
     let cy = area.y + area.h / 2.0;
     let lines: Vec<&str> = error.lines().collect();
     let mut y = cy - 30.0;
     for line in &lines {
-        let tw = frame.measure(Font::ui(13.0), line);
+        let tw = frame.measure(Font::ui(look.ui), line);
         frame.text(
-            Font::ui(13.0),
+            Font::ui(look.ui),
             (cx - tw / 2.0, y),
             line,
-            Color::hex(0xe5484d),
+            look.text,
             area,
         );
         y += 18.0;
@@ -301,13 +318,13 @@ fn draw_error(frame: &mut Frame<'_>, area: Rect, error: &str) {
     // in `draw_inspector`'s shadow copy — here we only paint it; `draw` fixes
     // the rect up right after calling us via `error_button_rect`.
     let rect = error_button_rect(area, lines.len());
-    frame.rect_clipped(rect, 6.0, Color::hex(0x3574f0), area);
-    let tw = frame.measure(Font::ui(13.0), "Try Again");
+    frame.rect_clipped(rect, 6.0, look.accent, area);
+    let tw = frame.measure(Font::ui(look.ui), "Try Again");
     frame.text(
-        Font::ui(13.0),
+        Font::ui(look.ui),
         (rect.x + (rect.w - tw) / 2.0, rect.y + 17.0),
         "Try Again",
-        Color::hex(0xffffff),
+        look.on_accent,
         area,
     );
 }
@@ -340,7 +357,7 @@ fn draw_inspector(ui: &mut CanvasUi, look: &Look, frame: &mut Frame<'_>, panel: 
     let content_w = (panel.w - pad * 2.0).max(40.0);
     let mut y = panel.y + 12.0;
     frame.text(
-        Font::ui(13.0),
+        Font::ui(look.ui),
         (content_x, y + 10.0),
         "Inspector",
         look.text,
@@ -359,7 +376,7 @@ fn draw_inspector(ui: &mut CanvasUi, look: &Look, frame: &mut Frame<'_>, panel: 
     }
     let Some(_) = &ui.selected else {
         frame.text(
-            Font::ui(12.0),
+            Font::ui(look.ui),
             (content_x, y + 10.0),
             "Select a frame to edit it.",
             look.muted,
@@ -369,10 +386,10 @@ fn draw_inspector(ui: &mut CanvasUi, look: &Look, frame: &mut Frame<'_>, panel: 
         let btn = Rect::new(content_x, y + 28.0, content_w, 28.0);
         frame.rect_clipped(btn, 5.0, look.accent, panel);
         frame.text(
-            Font::ui(12.0),
+            Font::ui(look.ui),
             (btn.x + btn.w / 2.0, btn.y + 18.0),
             "New frame",
-            Color::hex(0xffffff),
+            look.on_accent,
             btn,
         );
         ui.new_frame_rect = Some(btn);
@@ -397,7 +414,7 @@ fn draw_inspector(ui: &mut CanvasUi, look: &Look, frame: &mut Frame<'_>, panel: 
             break;
         }
         frame.text(
-            Font::ui(11.0),
+            Font::ui(look.ui_small),
             (content_x, y + FIELD_LABEL_H - 3.0),
             field.label(),
             look.muted,
@@ -430,7 +447,7 @@ fn draw_inspector(ui: &mut CanvasUi, look: &Look, frame: &mut Frame<'_>, panel: 
 
     let hint = "Enter applies · ⌘Z undo";
     frame.text(
-        Font::ui(11.0),
+        Font::ui(look.ui_small),
         (content_x, y + 10.0),
         hint,
         look.muted,
@@ -444,14 +461,14 @@ fn draw_inspector(ui: &mut CanvasUi, look: &Look, frame: &mut Frame<'_>, panel: 
     // press through `CanvasUi::take_export`.
     if y + FIELD_H <= panel.bottom() {
         let button = Rect::new(content_x, y, content_w, FIELD_H);
-        frame.rect_clipped(button, 6.0, Color::hex(0x3574f0), panel);
+        frame.rect_clipped(button, 6.0, look.accent, panel);
         let label = "Export Svelte";
-        let tw = frame.measure(Font::ui(12.0), label);
+        let tw = frame.measure(Font::ui(look.ui), label);
         frame.text(
-            Font::ui(12.0),
+            Font::ui(look.ui),
             (button.x + (button.w - tw) / 2.0, button.y + 16.0),
             label,
-            Color::hex(0xffffff),
+            look.on_accent,
             panel,
         );
         ui.export_rect = Some(button);

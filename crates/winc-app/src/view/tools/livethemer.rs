@@ -77,6 +77,22 @@ pub(super) fn draw_livethemer(app: &mut App, frame: &mut Frame<'_>, area: Rect) 
         }
     }
     y += LIVE_ROW_H + 4.0;
+    let probe_row = Rect::new(x, y, w, LIVE_ROW_H);
+    if probe_row.bottom() > body.y && probe_row.y < body.bottom() {
+        ui_text(frame, app, x, probe_row, "Probe", p.text, body);
+        let track = Rect::new(
+            probe_row.right() - 32.0,
+            probe_row.y + (LIVE_ROW_H - 18.0) / 2.0,
+            32.0,
+            18.0,
+        );
+        switch(frame, p, track, f32::from(app.design_probe), body);
+        let hit = probe_row.intersect(body);
+        if hit.w > 0.0 && hit.h > 0.0 {
+            app.hits.tools.push((hit, ToolHit::LiveThemerProbe));
+        }
+    }
+    y += LIVE_ROW_H + 4.0;
 
     // 2. Status line: the active theme's name and where it lives.
     let status_row = Rect::new(x, y, w, 16.0);
