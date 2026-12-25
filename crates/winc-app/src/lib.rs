@@ -440,7 +440,7 @@ pub fn run() {
     app.load_at_launch(opened.jumps);
     if args.notes {
         let note = app.editor.active().and_then(|d| d.path.clone());
-        app.show_notes_for(note.as_deref());
+        app.request_startup_notes(note);
     }
     if !args.targets.is_empty() {
         app.announce_new_file();

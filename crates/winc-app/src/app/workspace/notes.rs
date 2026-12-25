@@ -160,6 +160,8 @@ pub struct NotesIndex {
     index_loaded: bool,
     /// A note to reveal under Notes > Quick notes (or its folder) and scroll into view.
     pending_reveal: Option<PathBuf>,
+    /// A `--notes` request received at launch, applied once the first window exists.
+    startup_notes: Option<Option<PathBuf>>,
 }
 
 impl Default for NotesIndex {
@@ -179,6 +181,7 @@ impl Default for NotesIndex {
             index: IndexData::default(),
             index_loaded: false,
             pending_reveal: None,
+            startup_notes: None,
         }
     }
 }
@@ -666,6 +669,19 @@ impl App {
             let _ = tx.send((rows, index));
         });
         self.notes.receiver = Some(rx);
+    }
+
+    /// Remember a `--notes` request from launch until the first window is ready.
+    pub(crate) fn request_startup_notes(&mut self, note: Option<PathBuf>) {
+        self.notes.startup_notes = Some(note);
+    }
+
+    /// Apply a remembered launch request once the window exists (after its saved sidebar
+    /// state is restored, which could otherwise hide the sidebar again).
+    pub(crate) fn apply_startup_notes(&mut self) {
+        if let Some(note) = self.notes.startup_notes.take() {
+            self.show_notes_for(note.as_deref());
+        }
     }
 
     /// Show Notes mode for a note opened from another app: the sidebar is visible, the
