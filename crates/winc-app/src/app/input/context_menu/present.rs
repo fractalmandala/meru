@@ -182,6 +182,8 @@ impl App {
             MenuTarget::Diff(id, right)
         } else if let Some(target) = self.problems_context_target(x, y) {
             target
+        } else if let Some(label) = self.notes_group_context_target(x, y) {
+            MenuTarget::NotesGroup(label)
         } else if let Some(tab) = self.aux_tab_context_target(x, y) {
             MenuTarget::AuxTab(tab)
         } else if self.outline_header_context_target(x, y) {
@@ -1191,6 +1193,13 @@ impl App {
                 problem_item_menu(inside)
             }
             MenuTarget::ProblemFile(path) => problem_file_menu(self.relative_path(path).is_some()),
+            // A group is a label, not a folder: add things to Notes, never create in the group.
+            MenuTarget::NotesGroup(_) => vec![
+                MenuEntry::Item(MenuCommand::NotesNewNote, true),
+                MenuEntry::Separator,
+                MenuEntry::Item(MenuCommand::NotesAddFile, true),
+                MenuEntry::Item(MenuCommand::NotesAddFolder, true),
+            ],
         };
 
         // 菜单所指的文件在远端主机上：不列出只能在本机执行的项。

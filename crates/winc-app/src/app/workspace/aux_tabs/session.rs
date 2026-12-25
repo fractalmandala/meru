@@ -54,7 +54,8 @@ impl App {
                 | AuxTab::Fractalstyler
                 | AuxTab::Problems
                 | AuxTab::Chat
-                | AuxTab::LiveThemer => None,
+                | AuxTab::LiveThemer
+                | AuxTab::Browser => None,
             });
             AuxPanel {
                 open: state.open,
@@ -121,7 +122,8 @@ impl App {
                     | AuxTab::Fractalstyler
                     | AuxTab::Problems
                     | AuxTab::Chat
-                    | AuxTab::LiveThemer => None,
+                    | AuxTab::LiveThemer
+                | AuxTab::Browser => None,
                 };
                 kind.is_some() && kind == panel.shown
             });

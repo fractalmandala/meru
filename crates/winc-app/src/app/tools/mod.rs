@@ -4,6 +4,7 @@
 //! strip of its panel (the right panel by default, Problems in the bottom panel), never closed,
 //! and movable to the other panel. Command Palette actions show a tool's tab.
 
+pub mod browser;
 pub mod chat;
 pub mod fractalstyler;
 pub mod hungnotes;
@@ -18,6 +19,7 @@ use cpui_render::Rect;
 use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 
+use self::browser::BrowserState;
 use self::chat::ChatState;
 use self::fractalstyler::FractalstylerState;
 use self::hungnotes::HungnotesState;
@@ -43,23 +45,27 @@ pub enum ToolKind {
     Chat,
     /// Live Themer: live-edit the active theme's colors.
     LiveThemer,
+    /// Browser: view a dev server in a panel.
+    Browser,
 }
 
 impl ToolKind {
     /// All built-in tools in display order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::OklchLab,
         Self::Hungnotes,
         Self::Fractalstyler,
         Self::Problems,
         Self::Chat,
         Self::LiveThemer,
+        Self::Browser,
     ];
 
     /// Order of the fixed tool tabs in a panel's tab strip.
-    pub const TAB_ORDER: [Self; 6] = [
+    pub const TAB_ORDER: [Self; 7] = [
         Self::Chat,
         Self::LiveThemer,
+        Self::Browser,
         Self::Fractalstyler,
         Self::Hungnotes,
         Self::OklchLab,
@@ -75,6 +81,7 @@ impl ToolKind {
             Self::Problems => AuxTab::Problems,
             Self::Chat => AuxTab::Chat,
             Self::LiveThemer => AuxTab::LiveThemer,
+            Self::Browser => AuxTab::Browser,
         }
     }
 
@@ -87,6 +94,7 @@ impl ToolKind {
             Self::Problems => Focus::Tool(ToolFocus::ProblemsPanel),
             Self::Chat => Focus::Tool(ToolFocus::ChatComposer),
             Self::LiveThemer => Focus::Tool(ToolFocus::LiveThemerPanel),
+            Self::Browser => Focus::Tool(ToolFocus::BrowserPanel),
         }
     }
 
@@ -99,6 +107,7 @@ impl ToolKind {
             Self::Problems => "problems",
             Self::Chat => "chat",
             Self::LiveThemer => "livethemer",
+            Self::Browser => "browser",
         }
     }
 
@@ -111,6 +120,7 @@ impl ToolKind {
             "problems" => Some(Self::Problems),
             "chat" => Some(Self::Chat),
             "livethemer" => Some(Self::LiveThemer),
+            "browser" => Some(Self::Browser),
             _ => None,
         }
     }
@@ -124,6 +134,7 @@ impl ToolKind {
             AuxTab::Problems => Some(Self::Problems),
             AuxTab::Chat => Some(Self::Chat),
             AuxTab::LiveThemer => Some(Self::LiveThemer),
+            AuxTab::Browser => Some(Self::Browser),
             AuxTab::Outline | AuxTab::Result(_) => None,
         }
     }
@@ -179,6 +190,10 @@ pub enum ToolFocus {
     LiveThemerPanel,
     /// Live Themer new-theme name input field.
     LiveThemerName,
+    /// Browser panel focused (the page, not the address field).
+    BrowserPanel,
+    /// Browser address field.
+    BrowserUrl,
 }
 
 impl ToolFocus {
@@ -193,6 +208,7 @@ impl ToolFocus {
             Self::ProblemsPanel => ToolKind::Problems,
             Self::ChatComposer | Self::ChatModelQuery => ToolKind::Chat,
             Self::LiveThemerPanel | Self::LiveThemerName => ToolKind::LiveThemer,
+            Self::BrowserPanel | Self::BrowserUrl => ToolKind::Browser,
         }
     }
 }
@@ -345,6 +361,16 @@ pub enum ToolHit {
     LiveThemerNewField,
     /// Live Themer save-as-a-new-theme button.
     LiveThemerNewSave,
+    /// Background of the Browser panel (the page area).
+    BrowserPanel,
+    /// Browser address field.
+    BrowserUrl,
+    /// Browser Go button.
+    BrowserGo,
+    /// Browser Reload button.
+    BrowserReload,
+    /// Browser Pop Out button (system browser window).
+    BrowserPopOut,
 }
 
 impl ToolHit {
@@ -362,6 +388,7 @@ impl ToolHit {
                 | Self::ChatComposer
                 | Self::ChatModelQuery
                 | Self::LiveThemerNewField
+                | Self::BrowserUrl
         )
     }
 
@@ -375,6 +402,7 @@ impl ToolHit {
                 | Self::ProblemsPanel
                 | Self::ChatPanel
                 | Self::LiveThemerPanel
+                | Self::BrowserPanel
                 | Self::ChatTranscript
                 | Self::ChatModelPopover
                 | Self::OklchSlider(_)
@@ -412,6 +440,8 @@ pub struct ToolsState {
     pub chat_dock: ToolDock,
     /// Dock state for Live Themer.
     pub livethemer_dock: ToolDock,
+    /// Dock state for Browser.
+    pub browser_dock: ToolDock,
     /// Other pinned aux tabs (Outline / Search / Bookmarks) in the current session.
     pub pinned_aux: Vec<AuxTab>,
     /// OKLCH Lab state.
@@ -426,6 +456,8 @@ pub struct ToolsState {
     pub chat: ChatState,
     /// Live Themer state.
     pub livethemer: LiveThemerState,
+    /// Browser state.
+    pub browser: BrowserState,
 }
 
 impl Default for ToolsState {
@@ -440,6 +472,7 @@ impl Default for ToolsState {
             },
             chat_dock: ToolDock::default(),
             livethemer_dock: ToolDock::default(),
+            browser_dock: ToolDock::default(),
             pinned_aux: Vec::new(),
             oklch: OklchLabState::default(),
             hungnotes: HungnotesState::default(),
@@ -447,6 +480,7 @@ impl Default for ToolsState {
             problems: ProblemsState::default(),
             chat: ChatState::default(),
             livethemer: LiveThemerState::default(),
+            browser: BrowserState::default(),
         }
     }
 }
@@ -461,6 +495,7 @@ impl ToolsState {
             ToolKind::Problems => self.problems_dock,
             ToolKind::Chat => self.chat_dock,
             ToolKind::LiveThemer => self.livethemer_dock,
+            ToolKind::Browser => self.browser_dock,
         }
     }
 
@@ -473,6 +508,7 @@ impl ToolsState {
             ToolKind::Problems => &mut self.problems_dock,
             ToolKind::Chat => &mut self.chat_dock,
             ToolKind::LiveThemer => &mut self.livethemer_dock,
+            ToolKind::Browser => &mut self.browser_dock,
         }
     }
 }
@@ -538,6 +574,7 @@ impl App {
                 self.ensure_chat();
             }
             ToolKind::LiveThemer => self.live_themer_sync(),
+            ToolKind::Browser => {}
         }
     }
 
@@ -664,6 +701,8 @@ impl App {
             ToolFocus::ChatModelQuery => Some(&mut self.tools.chat.model_query),
             ToolFocus::LiveThemerPanel => None,
             ToolFocus::LiveThemerName => Some(&mut self.tools.livethemer.name_field),
+            ToolFocus::BrowserPanel => None,
+            ToolFocus::BrowserUrl => Some(&mut self.tools.browser.url_field),
             ToolFocus::OklchFormat(i) => self.tools.oklch.format_fields.get_mut(i),
             ToolFocus::OklchChannel(i) => self.tools.oklch.channel_fields.get_mut(i),
             ToolFocus::HungnotesTitle => Some(&mut self.tools.hungnotes.title),
@@ -690,6 +729,7 @@ impl App {
             ToolFocus::ChatComposer => self.chat_composer_changed(),
             ToolFocus::ChatModelQuery => self.tools.chat.reset_model_selection(),
             ToolFocus::LiveThemerPanel | ToolFocus::LiveThemerName => {}
+            ToolFocus::BrowserPanel | ToolFocus::BrowserUrl => {}
         }
     }
 
@@ -714,6 +754,7 @@ impl App {
                     ToolKind::Problems => ToolHit::ProblemsPanel,
                     ToolKind::Chat => ToolHit::ChatPanel,
                     ToolKind::LiveThemer => ToolHit::LiveThemerPanel,
+                    ToolKind::Browser => ToolHit::BrowserPanel,
                 });
             }
         }
@@ -788,6 +829,7 @@ impl App {
                     s.scroll_by(dy);
                 }
             }
+            ToolKind::Browser => {}
             ToolKind::LiveThemer => {
                 let s = &mut self.tools.livethemer;
                 s.scroll = (s.scroll + dy).clamp(0.0, s.max_scroll);
@@ -874,6 +916,12 @@ impl App {
             | ToolHit::LiveThemerSave
             | ToolHit::LiveThemerNewField
             | ToolHit::LiveThemerNewSave => self.press_livethemer_hit(hit, x, y, clicks),
+
+            ToolHit::BrowserPanel
+            | ToolHit::BrowserUrl
+            | ToolHit::BrowserGo
+            | ToolHit::BrowserReload
+            | ToolHit::BrowserPopOut => self.press_browser_hit(hit, x, y, clicks),
         }
     }
 
@@ -925,7 +973,11 @@ impl App {
                     self.tools.fractalstyler.flush_save();
                     self.flash("Fractalstyler: saved");
                 }
-                ToolKind::OklchLab | ToolKind::Problems | ToolKind::Chat | ToolKind::LiveThemer => {}
+                ToolKind::OklchLab
+                | ToolKind::Problems
+                | ToolKind::Chat
+                | ToolKind::LiveThemer
+                | ToolKind::Browser => {}
             }
             self.request_redraw();
             return true;
@@ -953,6 +1005,20 @@ impl App {
                     self.set_focus(Focus::Editor);
                 }
             }
+            ToolFocus::BrowserPanel => {
+                if matches!(key, Key::Named(NamedKey::Escape)) {
+                    self.set_focus(Focus::Editor);
+                }
+            }
+            ToolFocus::BrowserUrl => match key {
+                Key::Named(NamedKey::Enter) => {
+                    self.browser_navigate();
+                }
+                Key::Named(NamedKey::Escape) => {
+                    self.set_focus(Focus::Tool(ToolFocus::BrowserPanel));
+                }
+                _ => handled = false,
+            },
             ToolFocus::LiveThemerName => match key {
                 Key::Named(NamedKey::Enter) => {
                     self.live_themer_save_new();
@@ -1155,6 +1221,10 @@ impl App {
             ToolHit::ChatThinking => "Thinking level",
             ToolHit::LiveThemerToggle => "Live editing of the active theme",
             ToolHit::LiveThemerProbe => "Name the widget under the pointer",
+            ToolHit::BrowserGo => "Load the address",
+            ToolHit::BrowserReload => "Reload the page",
+            ToolHit::BrowserPopOut => "Open in a browser window",
+            ToolHit::BrowserUrl => "Address",
             ToolHit::LiveThemerSave => "Save over the active theme file",
             ToolHit::LiveThemerNewSave => "Save the live colors as a new theme",
             ToolHit::LiveThemerVar(_) => "Pick this color",

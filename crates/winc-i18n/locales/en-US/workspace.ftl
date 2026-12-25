@@ -28,6 +28,7 @@ workspace-sidebar-files = Files
 workspace-sidebar-search = Search
 workspace-outline-title = Outline
 workspace-livethemer-title = Live Themer
+workspace-browser-title = Browser
 workspace-aux-move-bottom = Move to Bottom Panel
 workspace-aux-move-right = Move to Right Panel
 workspace-aux-show-bottom = Show Bottom Panel

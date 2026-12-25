@@ -1012,6 +1012,17 @@ pub fn problems_tool(frame: &mut Frame<'_>, center: (f32, f32), color: Color, cl
     warning(frame, center, color, clip);
 }
 
+/// Browser 状态栏图标：地球——圆圈加经纬线。
+pub fn browser_tool(frame: &mut Frame<'_>, (cx, cy): (f32, f32), color: Color, clip: Rect) {
+    let r = 5.4;
+    let strokes = [
+        Stroke::Arc(cx, cy, r, 0.0, PI * 2.0),
+        Stroke::Line(cx - r, cy, cx + r, cy),
+        Stroke::Arc(cx, cy, r * 0.45, 0.0, PI * 2.0),
+    ];
+    frame.stroke(&strokes, STROKE, color, clip);
+}
+
 /// Live Themer 状态栏图标：调色板——带缺口的圆盘加两个色点。
 pub fn livethemer_tool(frame: &mut Frame<'_>, (cx, cy): (f32, f32), color: Color, clip: Rect) {
     let strokes = [

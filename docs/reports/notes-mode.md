@@ -18,8 +18,8 @@ A plus button, left of the view tabs, creates a timestamped markdown file in the
 
 Hungnotes uses that same folder. Settings, Files, Notes folder can change the path (`files.notesDir`). Opening Hungnotes no longer creates a blank file. It opens the newest note, or stays empty when the folder has none.
 
-## Not in this build
+## Second build
 
-A right-click on a group label does not yet offer Add file or Add folder. The plus button is the way to add a note.
+Right-click a group label: New Note, Add Existing File, Add Existing Folder. Adding a folder writes `.fdesign-md.yaml` in it when it has none, which makes it applicable. Adding a file does the same for its folder and opens the file.
 
-The browser panel for live servers is not in this build.
+The Browser tab shows a dev server in the panel. Type an address, press Enter or Go. Reload reloads it. Pop Out opens it in the system browser window. There is no separate Meru-chrome browser window.

@@ -108,6 +108,12 @@ The card names the widget under the pointer, the file that draws it, and the pal
 
 A color change in Live Themer rebuilds the one palette. The editor and Design mode read that palette. The Canvas window reads it through `Look`, including the interface font size. Do not give Canvas its own font size.
 
+## Notes and Browser
+
+Notes mode is the fourth sidebar view. Its tree is virtual: folders that contain `.fdesign-md.yaml`. A group label is not a folder. Right-click a group to add an existing file or folder, or to make a new note. Adding a folder writes its marker file when it has none.
+
+The Browser is a tool tab like Live Themer. Its page is a native web view placed over the panel area. The sync step is `sync_browser_webview`, called from `relayout`. Pop Out opens the address in the system browser. There is no Meru-chrome browser window.
+
 ## What not to do
 
 Do not edit a draw function to also move the panels. Place first, then draw.

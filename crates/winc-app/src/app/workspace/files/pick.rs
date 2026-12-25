@@ -565,7 +565,19 @@ impl App {
             | Pick::PluginInputSaveFile { .. } => None,
         };
 
-        let Some(path) = path else { return };
+        let Some(path) = path else {
+            self.notes_pick = None;
+            return;
+        };
+        if let Some(want_file) = self.notes_pick.take() {
+            if want_file {
+                self.add_existing_note_file(&path);
+            } else {
+                self.add_existing_note_folder(&path);
+            }
+            self.request_redraw();
+            return;
+        }
 
         match kind {
             Pick::Open => self.open_picked_file(&path),

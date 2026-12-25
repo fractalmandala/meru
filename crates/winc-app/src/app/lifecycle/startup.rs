@@ -83,6 +83,7 @@ impl App {
             design_probe: false,
             design_probe_note: String::new(),
             notes: Default::default(),
+            notes_pick: None,
             fonts,
             metrics,
             focus: Focus::Editor,

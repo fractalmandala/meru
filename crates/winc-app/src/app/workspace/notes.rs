@@ -44,7 +44,7 @@ pub struct NotesIndex {
     pub rows: Vec<NotesRow>,
     pub scroll: f32,
     pub max_scroll: f32,
-    scanned: bool,
+    pub(crate) scanned: bool,
 }
 
 
@@ -108,6 +108,34 @@ impl App {
         }
     }
 
+    /// The group label under `(x, y)` in Notes mode, for its right-click menu.
+    pub(crate) fn notes_group_context_target(&self, x: f32, y: f32) -> Option<String> {
+        if self.panels.sidebar.view != crate::layout::SidebarView::Notes {
+            return None;
+        }
+        let index = crate::layout::hit(&self.hits.notes, x, y)?;
+        match self.notes.rows.get(index) {
+            Some(NotesRow::Group(label)) => Some((*label).to_owned()),
+            _ => None,
+        }
+    }
+
+    /// Make `dir` an applicable notes folder: write its marker when it has none.
+    pub(crate) fn add_existing_note_folder(&mut self, dir: &Path) {
+        ensure_marker(dir);
+        self.rescan_notes();
+        self.flash("Added to Notes");
+    }
+
+    /// Make the file's folder applicable, then open the file.
+    pub(crate) fn add_existing_note_file(&mut self, path: &Path) {
+        if let Some(parent) = path.parent() {
+            ensure_marker(parent);
+        }
+        self.open_path(path);
+        self.rescan_notes();
+    }
+
     /// Create a timestamped markdown file in the quick-notes folder and open it.
     pub(in crate::app) fn new_quick_note(&mut self) {
         let dir = self.notes_dir();
@@ -129,6 +157,19 @@ impl App {
         }
         self.request_redraw();
     }
+}
+
+fn ensure_marker(dir: &Path) {
+    let marker = dir.join(MARKER);
+    if marker.exists() {
+        return;
+    }
+    let _ = fs::create_dir_all(dir);
+    let title = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("Notes");
+    let _ = fs::write(marker, format!("version: 1\ntitle: {title}\nfiles: true\n"));
 }
 
 fn scan(home: &Path, notes_dir: &Path) -> Vec<NotesRow> {

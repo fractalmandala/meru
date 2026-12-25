@@ -1,6 +1,7 @@
 //! Native `cpui_render` views for the built-in right-side panel tools:
 //! OKLCH Lab, Hungnotes, and Fractalstyler.
 
+mod browser;
 mod chat;
 mod fractalstyler;
 mod hungnotes;
@@ -37,6 +38,7 @@ pub(in crate::view) fn draw_tools(app: &mut App, frame: &mut Frame<'_>) {
             ToolKind::Problems => problems::draw_problems(app, frame, area),
             ToolKind::Chat => chat::draw_chat(app, frame, area),
             ToolKind::LiveThemer => livethemer::draw_livethemer(app, frame, area),
+            ToolKind::Browser => browser::draw_browser(app, frame, area),
         });
     }
 }

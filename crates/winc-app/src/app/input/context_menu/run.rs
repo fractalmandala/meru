@@ -93,6 +93,18 @@ impl App {
             MenuTarget::SearchResult(path, m) => self.run_search_result_command(command, path, m),
             MenuTarget::SearchDock(index) => self.run_docked_search_command(command, index),
             MenuTarget::ProblemItem(idx) => self.run_problem_item_command(command, idx),
+            MenuTarget::NotesGroup(_) => match command {
+                MenuCommand::NotesNewNote => self.new_quick_note(),
+                MenuCommand::NotesAddFile => {
+                    self.notes_pick = Some(true);
+                    self.pick(Pick::Open);
+                }
+                MenuCommand::NotesAddFolder => {
+                    self.notes_pick = Some(false);
+                    self.pick(Pick::OpenFolder);
+                }
+                _ => {}
+            },
             MenuTarget::ProblemFile(path) => match command {
                 MenuCommand::CopyPath => self.copy_path(&path, false),
                 MenuCommand::CopyRelativePath => self.copy_path(&path, true),

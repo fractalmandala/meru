@@ -49,6 +49,8 @@ pub(crate) enum AuxTab {
     Chat,
     /// Live Themer 实时改色面板。
     LiveThemer,
+    /// Browser panel for dev servers.
+    Browser,
 }
 
 impl App {
@@ -77,6 +79,7 @@ impl App {
             AuxTab::Problems => self.tool_right(crate::app::tools::ToolKind::Problems),
             AuxTab::Chat => self.tool_right(crate::app::tools::ToolKind::Chat),
             AuxTab::LiveThemer => self.tool_right(crate::app::tools::ToolKind::LiveThemer),
+            AuxTab::Browser => self.tool_right(crate::app::tools::ToolKind::Browser),
         }
     }
 
@@ -210,6 +213,7 @@ impl App {
             AuxTab::Problems => self.show_tool_tab(crate::app::tools::ToolKind::Problems),
             AuxTab::Chat => self.show_tool_tab(crate::app::tools::ToolKind::Chat),
             AuxTab::LiveThemer => self.show_tool_tab(crate::app::tools::ToolKind::LiveThemer),
+            AuxTab::Browser => self.show_tool_tab(crate::app::tools::ToolKind::Browser),
         }
     }
 
@@ -232,7 +236,8 @@ impl App {
             | AuxTab::Fractalstyler
             | AuxTab::Problems
             | AuxTab::Chat
-            | AuxTab::LiveThemer => {}
+            | AuxTab::LiveThemer
+            | AuxTab::Browser => {}
         }
     }
 
@@ -292,7 +297,8 @@ impl App {
             | AuxTab::Fractalstyler
             | AuxTab::Problems
             | AuxTab::Chat
-            | AuxTab::LiveThemer => {
+            | AuxTab::LiveThemer
+            | AuxTab::Browser => {
                 if let Some(kind) = crate::app::tools::ToolKind::from_aux_tab(tab) {
                     self.tools.dock_mut(kind).right = right;
                     self.update_state(move |state| {

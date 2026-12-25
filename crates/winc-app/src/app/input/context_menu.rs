@@ -211,6 +211,12 @@ pub enum MenuCommand {
     CopyProblemLine,
     /// 复制当前筛选下的全部诊断，一行一条。
     CopyAllProblems,
+    /// Notes group: add an existing markdown file and make its folder applicable.
+    NotesAddFile,
+    /// Notes group: add an existing folder as an applicable notes folder.
+    NotesAddFolder,
+    /// Notes group: create a new timestamped note.
+    NotesNewNote,
     /// 将文件树中选中的文件复制为 Markdown 提示词。
     CopyAsPrompt,
     /// 编辑区：复制 `路径:行`。

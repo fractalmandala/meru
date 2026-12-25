@@ -25,6 +25,8 @@ pub enum MenuTarget {
     ProblemItem(usize),
     /// 问题面板中的文件标题行：该文件。
     ProblemFile(PathBuf),
+    /// A virtual group label in Notes mode. Groups are not folders.
+    NotesGroup(String),
     /// 文件树下方大纲的标题行。
     OutlineHeader,
     /// 文件树中的一项，`None` 表示空白处，即根目录。

@@ -120,6 +120,9 @@ fn tool_probe(hit: ToolHit) -> Probe {
         ToolHit::ChatPanel | ToolHit::ChatComposer | ToolHit::ChatTranscript => {
             "crates/winc-app/src/view/tools/chat.rs"
         }
+        ToolHit::BrowserPanel | ToolHit::BrowserUrl | ToolHit::BrowserGo => {
+            "crates/winc-app/src/view/tools/browser.rs"
+        }
         _ => "crates/winc-app/src/view/tools/livethemer.rs",
     };
     Probe::new("Tool panel", file, "editor_bg text accent border", "ui_small")

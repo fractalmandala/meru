@@ -27,6 +27,7 @@ workspace-tree-tool-locate = 定位目前檔案
 workspace-sidebar-files = 檔案
 workspace-sidebar-search = 搜尋
 workspace-outline-title = 大綱
+workspace-browser-title = 瀏覽器
 workspace-livethemer-title = 即時改色
 workspace-aux-move-bottom = 移到下方輔助欄
 workspace-aux-move-right = 移到右側輔助欄

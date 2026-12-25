@@ -1000,6 +1000,8 @@ pub struct App {
     pub(crate) design_probe_note: String,
     /// Notes mode: the virtual tree of markdown folders.
     pub(crate) notes: workspace::notes::NotesIndex,
+    /// A notes picker is open: `true` = add a file, `false` = add a folder.
+    pub(crate) notes_pick: Option<bool>,
     /// 当前主题的颜色。
     pub palette: Arc<Palette>,
     /// 界面字体和等宽字体的字体、字号。

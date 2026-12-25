@@ -3,7 +3,7 @@
 use super::*;
 use crate::app::StatusItem;
 use crate::app::terminal::{Dock, HeaderHit};
-use crate::app::tools::{ToolFocus, ToolKind};
+use crate::app::tools::{ToolFocus, ToolHit, ToolKind};
 use crate::keymap::Action;
 
 /// `terminal.position`: the default terminal panel on the right (`true`) or at the bottom.
@@ -139,6 +139,7 @@ fn tool_tabs_are_fixed_in_order_with_no_close_b15_b17() {
         [
             AuxTab::Chat,
             AuxTab::LiveThemer,
+            AuxTab::Browser,
             AuxTab::Fractalstyler,
             AuxTab::Hungnotes,
             AuxTab::OklchLab
@@ -154,6 +155,7 @@ fn tool_tabs_are_fixed_in_order_with_no_close_b15_b17() {
         [
             AuxTab::Chat,
             AuxTab::LiveThemer,
+            AuxTab::Browser,
             AuxTab::Fractalstyler,
             AuxTab::Hungnotes,
             AuxTab::OklchLab
@@ -191,6 +193,7 @@ fn narrow_strip_shows_icons_only_b19() {
     // Live Themer is a sixth fixed tab. This check is about the five-tab strip fitting names,
     // so the extra tab sits in the other panel for the measurement.
     app.move_aux_tab(AuxTab::LiveThemer, false);
+    app.move_aux_tab(AuxTab::Browser, false);
     // A wide right panel: every tool tab shows its icon and its name.
     app.terminal.width = 900.0;
     app.relayout();
@@ -337,6 +340,7 @@ fn right_shortcut_with_nothing_to_show_changes_nothing_b7() {
     for tab in [
         AuxTab::Chat,
         AuxTab::LiveThemer,
+        AuxTab::Browser,
         AuxTab::Fractalstyler,
         AuxTab::Hungnotes,
         AuxTab::OklchLab,
@@ -494,4 +498,56 @@ fn wheel_scrolls_a_tool_in_the_right_dock() {
         app.tools.hungnotes.body.view.scroll > 0.0,
         "wheel at ({x},{y}) target={target:?} rect={rect:?} did not scroll the notes"
     );
+}
+
+/// A Notes group label offers Add, never Create in the group.
+#[test]
+fn notes_group_right_click_offers_add_not_create() {
+    use crate::app::workspace::notes::NotesRow;
+
+    let dir = sample_folder("notes-group-menu");
+    let mut app = app_with(&dir, false);
+    app.panels.sidebar.view = crate::layout::SidebarView::Notes;
+    app.notes.rows = vec![NotesRow::Group("Notes")];
+    app.notes.scanned = true;
+    paint(&mut app);
+    let rect = app.hits.notes[0].0;
+    right_click(&mut app, (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0));
+    let menu = app.overlays.context_menu.as_ref().expect("group menu opens");
+    assert!(matches!(&menu.target, crate::app::input::context_menu::MenuTarget::NotesGroup(label) if label == "Notes"));
+    let commands: Vec<MenuCommand> = menu_commands(&app).into_iter().map(|(c, _)| c).collect();
+    assert!(commands.contains(&MenuCommand::NotesAddFile), "{commands:?}");
+    assert!(commands.contains(&MenuCommand::NotesAddFolder), "{commands:?}");
+    assert!(commands.contains(&MenuCommand::NotesNewNote), "{commands:?}");
+    assert!(!commands.contains(&MenuCommand::NewFile), "{commands:?}");
+    assert!(!commands.contains(&MenuCommand::NewFolder), "{commands:?}");
+}
+
+/// Adding a folder makes it applicable: its marker file appears.
+#[test]
+fn adding_a_notes_folder_writes_its_marker() {
+    let dir = sample_folder("notes-add-folder");
+    let sub = dir.join("branch");
+    std::fs::create_dir_all(&sub).unwrap();
+    let mut app = app_with(&dir, false);
+    app.add_existing_note_folder(&sub);
+    let marker = sub.join(".fdesign-md.yaml");
+    assert!(marker.is_file(), "marker written");
+    let text = std::fs::read_to_string(&marker).unwrap();
+    assert!(text.contains("files: true"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The Browser tab shows, and Go loads the typed address.
+#[test]
+fn browser_tab_loads_the_typed_address() {
+    let dir = sample_folder("browser-tool");
+    let mut app = app_with(&dir, false);
+    app.show_tool_tab(ToolKind::Browser);
+    paint(&mut app);
+    assert!(app.tool_tab_shown(ToolKind::Browser));
+    assert!(app.hits.tools.iter().any(|(_, h)| *h == ToolHit::BrowserGo));
+    app.tools.browser.url_field.set_text("localhost:3000");
+    app.browser_navigate();
+    assert_eq!(app.tools.browser.current_url, "http://localhost:3000");
 }
