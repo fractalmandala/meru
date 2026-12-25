@@ -16,10 +16,12 @@ const PAD: f32 = 12.0;
 const HEADER_H: f32 = 30.0;
 /// Height of the Live switch row.
 const LIVE_ROW_H: f32 = 26.0;
-/// Height of one variable row.
-const ROW_H: f32 = 24.0;
-/// Size of a row's color box.
-const SWATCH: (f32, f32) = (28.0, 16.0);
+/// Height of one color card.
+const CARD_H: f32 = 72.0;
+/// Gap between color cards.
+const CARD_GAP: f32 = 8.0;
+/// Side of a card's color box.
+const SWATCH: f32 = 36.0;
 
 /// Draw the Live Themer panel inside `area`.
 pub(super) fn draw_livethemer(app: &mut App, frame: &mut Frame<'_>, area: Rect) {
@@ -178,13 +180,20 @@ pub(super) fn draw_livethemer(app: &mut App, frame: &mut Frame<'_>, area: Rect) 
     if app.tools.livethemer.swatch_rects.len() != rows.len() {
         app.tools.livethemer.swatch_rects = vec![Rect::default(); rows.len()];
     }
+    let cols: usize = if w < 280.0 { 2 } else { 3 };
+    let card_w = ((w - CARD_GAP * (cols - 1) as f32) / cols as f32).max(40.0);
     let mut last_group: Option<VarGroup> = None;
+    let mut col = 0usize;
     for (index, row) in rows.iter().enumerate() {
         if Some(row.id.group) != last_group {
-            if last_group.is_some() {
-                y += 6.0;
+            if col != 0 {
+                y += CARD_H + CARD_GAP;
+                col = 0;
             }
-            let group_row = Rect::new(x, y, w, 20.0);
+            if last_group.is_some() {
+                y += 4.0;
+            }
+            let group_row = Rect::new(x, y, w, 18.0);
             if group_row.bottom() > body.y && group_row.y < body.bottom() {
                 ui_text_small(
                     frame,
@@ -196,54 +205,55 @@ pub(super) fn draw_livethemer(app: &mut App, frame: &mut Frame<'_>, area: Rect) 
                     body,
                 );
             }
-            y += 24.0;
+            y += 22.0;
             last_group = Some(row.id.group);
         }
-        let rect = Rect::new(x, y, w, ROW_H);
+        let cx = x + col as f32 * (card_w + CARD_GAP);
+        let rect = Rect::new(cx, y, card_w, CARD_H);
         let visible = rect.bottom() > body.y && rect.y < body.bottom();
         if visible {
-            let is_selected = selected == Some(index);
-            if is_selected {
-                frame.rect_clipped(rect, 4.0, p.selected, body);
+            if selected == Some(index) {
+                frame.rect_clipped(rect, 6.0, p.selected, body);
             }
             let color = row.id.get(&tokens);
-            let hex = var_hex(color);
-            let name_room = (w - SWATCH.0 - 74.0).max(30.0);
-            let shown = ellipsize(frame, row.key, app.fonts.ui_small, name_room);
-            let ink = if live { p.text } else { p.text_dim };
-            ui_text_small(frame, app, x, rect, &shown, ink, body);
-            let mono = Font::mono(app.fonts.ui_small);
-            let hex_w = frame.measure(mono, &hex);
-            ui_text_small(
-                frame,
-                app,
-                x + w - SWATCH.0 - 8.0 - hex_w,
-                rect,
-                &hex,
-                if live { p.text_muted } else { p.text_dim },
-                body,
-            );
-            // The color box: the variable's current color for the active mode.
             let swatch = Rect::new(
-                x + w - SWATCH.0,
-                rect.y + (ROW_H - SWATCH.1) / 2.0,
-                SWATCH.0,
-                SWATCH.1,
+                cx + (card_w - SWATCH) / 2.0,
+                rect.y + 8.0,
+                SWATCH,
+                SWATCH,
             );
-            frame.rect_clipped(swatch, 3.0, color, body);
-            frame.rect_clipped(
-                Rect::new(swatch.x, swatch.y, swatch.w, 1.0),
-                0.0,
-                p.border,
-                body,
-            );
+            frame.rect_clipped(swatch, 6.0, color, body);
+            let rim = p.border;
+            let edge = body.inset(-1.0, -1.0);
+            frame.rect_clipped(Rect::new(swatch.x, swatch.y, swatch.w, 1.0), 0.0, rim, edge);
             frame.rect_clipped(
                 Rect::new(swatch.x, swatch.bottom() - 1.0, swatch.w, 1.0),
                 0.0,
-                p.border,
-                body,
+                rim,
+                edge,
+            );
+            frame.rect_clipped(Rect::new(swatch.x, swatch.y, 1.0, swatch.h), 0.0, rim, edge);
+            frame.rect_clipped(
+                Rect::new(swatch.right() - 1.0, swatch.y, 1.0, swatch.h),
+                0.0,
+                rim,
+                edge,
             );
             app.tools.livethemer.swatch_rects[index] = swatch;
+            let name_row = Rect::new(cx + 4.0, swatch.bottom() + 2.0, card_w - 8.0, 14.0);
+            let shown = ellipsize(frame, row.key, app.fonts.ui_small, name_row.w);
+            let ink = if live { p.text } else { p.text_dim };
+            ui_text_small(frame, app, name_row.x, name_row, &shown, ink, body);
+            let hex_row = Rect::new(name_row.x, name_row.bottom(), name_row.w, 12.0);
+            ui_text_small(
+                frame,
+                app,
+                hex_row.x,
+                hex_row,
+                &var_hex(color),
+                p.text_dim,
+                body,
+            );
             if live {
                 let hit = rect.intersect(body);
                 if hit.w > 0.0 && hit.h > 0.0 {
@@ -253,7 +263,14 @@ pub(super) fn draw_livethemer(app: &mut App, frame: &mut Frame<'_>, area: Rect) 
         } else if index < app.tools.livethemer.swatch_rects.len() {
             app.tools.livethemer.swatch_rects[index] = Rect::default();
         }
-        y += ROW_H;
+        col += 1;
+        if col == cols {
+            col = 0;
+            y += CARD_H + CARD_GAP;
+        }
+    }
+    if col != 0 {
+        y += CARD_H;
     }
 
     let content_h = (y + state_scroll - body.y) + 12.0;

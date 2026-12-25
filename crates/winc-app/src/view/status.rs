@@ -814,8 +814,25 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
     }
 
     let left = Rect::new(bar.x, bar.y, (right - 16.0 - bar.x).max(0.0), bar.h);
-    let mut x = bar.x + 14.0;
-    let mut hits = Vec::new();
+    let mut x = bar.x + 8.0;
+    let hits = Vec::new();
+    // Git Log sits on the far left. The path used to live here; it is the breadcrumb bar now.
+    if app.git_enabled() && app.git.root.is_some() {
+        let item = StatusItem::GitPanel;
+        let w = icons::SIDEBAR_WIDTH + 2.0 * CRUMB_PAD;
+        let pill = Rect::new(x, bar.y + 4.0, w, bar.h - 8.0);
+        let center = (pill.x + pill.w / 2.0, bar.y + bar.h / 2.0);
+        let hovered = app.pointer.hover == Hover::Status(item);
+        draw_button(frame, p, pill, bar, hovered, app.git_panel_shown());
+        let color = if app.git_panel_shown() || hovered {
+            p.text
+        } else {
+            p.text_muted
+        };
+        icons::history(frame, center, color, bar);
+        status_hits.push((pill, item));
+        x = pill.right() + 10.0;
+    }
 
     // 消息和 Vim 模式的状态先占位，消息最多占左侧的一半；路径和键路径排在余下的宽度内。
     let size = app.fonts.ui_small;
@@ -831,41 +848,13 @@ pub(super) fn draw_status(app: &mut App, frame: &mut Frame<'_>) {
         reserved += frame.measure(Font::ui(size), message).min(half);
     }
 
+    // The file path used to be drawn here. The editor breadcrumb bar owns it now.
     if doc.is_some() {
-        let crumbs = app.crumbs();
-        let budget = (left.right() - x - 24.0 - reserved).max(0.0);
-        // 工作区以外的文件只有一段完整路径，最多占左侧的一半。
-        let max = if crumbs.len() == 1 {
-            budget.min(half)
-        } else {
-            budget
-        };
-        let (end, used, crumb_hits) = draw_crumb_row(
-            app,
-            frame,
-            &crumbs,
-            (x, bar, left),
-            max,
-            Hover::Crumb,
-            MenuButton::Crumb,
-        );
-        x = end;
-        hits = crumb_hits;
-
-        // 配置文件中光标所在的键路径：接在文件名之后，颜色较淡，放不下时从中间截短，余下的
-        // 宽度不超过 `MIN_TEXT` 时不显示。
-        let room = budget - used - CRUMB_GAP;
+        let room = (left.right() - x - 24.0 - reserved).max(0.0);
         if let Some(path) = app.key_path().filter(|_| room > MIN_TEXT) {
-            let arrow = (
-                x + CRUMB_GAP / 2.0,
-                icon_center_y(app, bar, app.fonts.ui_small),
-            );
-            icons::chevron(frame, arrow, 6.5, Direction::Right, p.text_dim, left);
-            x += CRUMB_GAP;
             let path = ellipsize(frame, &path, app.fonts.ui_small, room);
             x = ui_text_small(frame, app, x, bar, &path, p.text_muted, left);
         }
-
         x += 24.0;
     }
 

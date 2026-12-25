@@ -80,9 +80,8 @@ fn breadcrumb_bar_segments() {
     for &(rect, _) in &app.hits.editor_crumbs {
         assert!(rect.y >= bar.y && rect.bottom() <= bar.bottom());
     }
-    // B57: the status bar path still has its segments.
-    let status: Vec<usize> = app.hits.crumbs.iter().map(|&(_, i)| i).collect();
-    assert_eq!(status, [0, 1, 2, 3]);
+    // The status bar no longer repeats the path. The breadcrumb bar is the only one.
+    assert!(app.hits.crumbs.is_empty());
 
     // The content starts 24 pixels lower than in a tab without the bar.
     let with_bar = app.layout.text.y;

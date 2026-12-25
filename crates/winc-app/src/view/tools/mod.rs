@@ -74,16 +74,27 @@ pub(super) fn draw_chip_button(
         p.text_muted
     };
     frame.rect_clipped(rect, 3.0, fill, clip);
-    if active {
-        let border = p.accent.alpha(0.45);
-        frame.rect_clipped(Rect::new(rect.x, rect.y, rect.w, 1.0), 0.0, border, clip);
-        frame.rect_clipped(
-            Rect::new(rect.x, rect.bottom() - 1.0, rect.w, 1.0),
-            0.0,
-            border,
-            clip,
-        );
-    }
+    // A full rim. Top and bottom lines alone look like the sides were clipped off.
+    let border = if active {
+        p.accent.alpha(0.55)
+    } else {
+        p.border
+    };
+    let edge = clip.inset(-1.0, -1.0);
+    frame.rect_clipped(Rect::new(rect.x, rect.y, rect.w, 1.0), 0.0, border, edge);
+    frame.rect_clipped(
+        Rect::new(rect.x, rect.bottom() - 1.0, rect.w, 1.0),
+        0.0,
+        border,
+        edge,
+    );
+    frame.rect_clipped(Rect::new(rect.x, rect.y, 1.0, rect.h), 0.0, border, edge);
+    frame.rect_clipped(
+        Rect::new(rect.right() - 1.0, rect.y, 1.0, rect.h),
+        0.0,
+        border,
+        edge,
+    );
     let tw = frame.measure(Font::ui(app.fonts.ui_small), label);
     let tx = rect.x + ((rect.w - tw) * 0.5).max(4.0);
     ui_text_small(frame, app, tx, rect, label, ink, clip.intersect(rect));

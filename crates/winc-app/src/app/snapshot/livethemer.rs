@@ -202,7 +202,9 @@ fn live_drag_rebuilds_the_palette_and_the_drawn_swatch() {
     assert_eq!(accent_var.get(&tokens), dragged, "拖动写进工作副本");
 
     shoot_if_asked(&mut app, "livethemer-picker-drag");
-    // 再改另一个变量（error）：两次改动都留着。
+    // The picker covers the color grid. Close it, then change another variable.
+    app.close_color_picker(false);
+    paint(&mut app);
     let error = row_of_key(&app, "error");
     let at = center_of(hit_rect(&app, ToolHit::LiveThemerVar(error)));
     click(&mut app, at);
