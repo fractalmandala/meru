@@ -105,7 +105,7 @@ pub(in crate::view) fn draw_notes(app: &mut App, frame: &mut Frame<'_>) {
         let mut x = indent + depth as f32 * TREE_INDENT;
         let folder_like = !is_file;
         if folder_like {
-            let open = !app.notes.collapsed.contains(&collapse_key(row));
+            let open = row_open(app, row);
             let angle = if open { FRAC_PI_2 } else { 0.0 };
             icons::chevron_turned(frame, (x + 4.0, cy), 6.0, angle, p.text_dim, rows_area);
         }
@@ -115,13 +115,13 @@ pub(in crate::view) fn draw_notes(app: &mut App, frame: &mut Frame<'_>) {
         match row {
             NotesRow::Group(name) => {
                 let top = (cy - 6.0).round();
-                let open = !app.notes.collapsed.contains(&collapse_key(row));
+                let open = row_open(app, row);
                 icons::folder(frame, (x, top), open, p.folder, rows_area);
                 ui_text(frame, app, label_x, rect, name, p.text_muted, rows_area);
             }
             NotesRow::Folder { title, .. } => {
                 let top = (cy - 6.0).round();
-                let open = !app.notes.collapsed.contains(&collapse_key(row));
+                let open = row_open(app, row);
                 icons::folder(frame, (x, top), open, p.folder, rows_area);
                 ui_text(frame, app, label_x, rect, title, p.text, rows_area);
             }
@@ -142,5 +142,16 @@ fn collapse_key(row: &NotesRow) -> String {
         NotesRow::Group(label) => format!("G:{label}"),
         NotesRow::Folder { path, .. } => format!("F:{}", path.display()),
         NotesRow::File { .. } => String::new(),
+    }
+}
+
+
+/// Whether a group or folder row is open: groups live in `collapsed`, folders
+/// in `expanded` — the same default as the file tree (root open, subfolders shut).
+fn row_open(app: &App, row: &NotesRow) -> bool {
+    match row {
+        NotesRow::Group(_) => !app.notes.collapsed.contains(&collapse_key(row)),
+        NotesRow::Folder { .. } => app.notes.expanded.contains(&collapse_key(row)),
+        NotesRow::File { .. } => false,
     }
 }

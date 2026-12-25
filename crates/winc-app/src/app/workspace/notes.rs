@@ -105,8 +105,12 @@ struct IndexData {
 pub struct NotesIndex {
     /// Visible rows: the model tree with collapsed branches and the filter applied.
     pub rows: Vec<NotesRow>,
-    /// Collapsed group and folder keys. Groups start collapsed.
+    /// Collapsed group keys. Groups start collapsed, like the tree root is its
+    /// only expanded level (see below).
     pub collapsed: HashSet<String>,
+    /// Expanded folder keys. Folders start collapsed, exactly like subfolders
+    /// in the file tree: only the root level is open by default.
+    pub expanded: HashSet<String>,
     /// Name filter text.
     pub filter: TextField,
     /// Vertical scroll offset (logical pixels).
@@ -127,6 +131,7 @@ impl Default for NotesIndex {
         Self {
             rows: Vec::new(),
             collapsed: GROUPS.iter().map(|g| format!("G:{g}")).collect(),
+            expanded: HashSet::new(),
             filter: TextField::default(),
             scroll: 0.0,
             max_scroll: 0.0,
@@ -181,11 +186,19 @@ impl NotesIndex {
             if filtering && !keep.contains(&i) {
                 continue;
             }
-            if !filtering
-                && let Some(key) = row.key()
-                && self.collapsed.contains(&key)
-            {
-                skip_below = Some(row.depth());
+            if !filtering {
+                let shut = match row {
+                    NotesRow::Group(_) => row
+                        .key()
+                        .is_some_and(|key| self.collapsed.contains(&key)),
+                    NotesRow::Folder { .. } => row
+                        .key()
+                        .is_some_and(|key| !self.expanded.contains(&key)),
+                    NotesRow::File { .. } => false,
+                };
+                if shut {
+                    skip_below = Some(row.depth());
+                }
             }
             rows.push(row.clone());
         }
@@ -633,13 +646,27 @@ impl App {
         self.request_redraw();
     }
 
-    /// Toggle one group or folder row open or closed.
+    /// Toggle one group or folder row open or closed. Groups live in
+    /// `collapsed` (they start shut); folders live in `expanded` (they start
+    /// shut too, like subfolders in the file tree).
     pub(crate) fn toggle_notes_row(&mut self, index: usize) {
-        let Some(key) = self.notes.rows.get(index).and_then(NotesRow::key) else {
+        let Some(row) = self.notes.rows.get(index).cloned() else {
             return;
         };
-        if !self.notes.collapsed.remove(&key) {
-            self.notes.collapsed.insert(key);
+        let Some(key) = row.key() else {
+            return;
+        };
+        match row {
+            NotesRow::Folder { .. } => {
+                if !self.notes.expanded.remove(&key) {
+                    self.notes.expanded.insert(key);
+                }
+            }
+            _ => {
+                if !self.notes.collapsed.remove(&key) {
+                    self.notes.collapsed.insert(key);
+                }
+            }
         }
         self.notes.rebuild_visible();
         self.request_redraw();

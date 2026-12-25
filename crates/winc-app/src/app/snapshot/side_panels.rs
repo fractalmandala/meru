@@ -567,9 +567,12 @@ fn notes_groups_collapse_and_filter() {
         NotesRow::File { name: "keep.md".into(), path: folder.join("keep.md"), depth: 2 },
         NotesRow::File { name: "skip.md".into(), path: folder.join("skip.md"), depth: 2 },
     ];
+    // Tree default: the group opens, its folder stays shut until clicked.
     app.notes.collapsed.clear();
     app.notes.rebuild_visible();
-    assert_eq!(app.notes.rows.len(), 4);
+    assert_eq!(app.notes.rows.len(), 2, "group rows only: {:?}", app.notes.rows);
+    app.toggle_notes_row(1);
+    assert_eq!(app.notes.rows.len(), 4, "folder expanded shows its files");
     app.toggle_notes_row(0);
     assert_eq!(app.notes.rows.len(), 1, "collapsed group shows only its header");
     app.toggle_notes_row(0);
