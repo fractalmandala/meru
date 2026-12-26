@@ -196,7 +196,13 @@ impl NotesIndex {
             // A row stays when it matches, or when a later deeper row matches.
             for (i, row) in self.model.iter().enumerate() {
                 let matched = match row {
-                    NotesRow::File { name, .. } => name.to_ascii_lowercase().contains(&query),
+                    NotesRow::File { name, path, .. } => {
+                        name.to_ascii_lowercase().contains(&query)
+                            || path
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .is_some_and(|n| n.to_ascii_lowercase().contains(&query))
+                    }
                     _ => false,
                 };
                 if matched {
@@ -1074,12 +1080,146 @@ fn collection_rows(spec: &Applicable, rows: &mut Vec<NotesRow>, sort: NotesSort)
 }
 
 fn file_row(path: PathBuf, depth: u8) -> NotesRow {
-    let name = path
+    let name = doc_title(&path);
+    NotesRow::File { name, path, depth }
+}
+
+/// A note's display title: frontmatter `name`, else frontmatter `title`, else
+/// the first `# ` heading, else the file name. Only the head of the file is
+/// read, and the result is cached per path and modification stamp.
+fn doc_title(path: &Path) -> String {
+    let stamp = stamp(path);
+    if let Ok(cache) = title_cache().lock()
+        && let Some((s, title)) = cache.get(path)
+        && *s == stamp
+    {
+        return title.clone();
+    }
+    let fallback = path
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("note.md")
         .to_owned();
-    NotesRow::File { name, path, depth }
+    let title = read_head_title(path).unwrap_or(fallback);
+    if let Ok(mut cache) = title_cache().lock() {
+        if cache.len() > 50_000 {
+            cache.clear();
+        }
+        cache.insert(path.to_path_buf(), (stamp, title.clone()));
+    }
+    title
+}
+
+static TITLE_CACHE: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<PathBuf, (u64, String)>>,
+> = std::sync::OnceLock::new();
+
+fn title_cache() -> &'static std::sync::Mutex<std::collections::HashMap<PathBuf, (u64, String)>> {
+    TITLE_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn read_head_title(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut file = fs::File::open(path).ok()?;
+    let mut buf = vec![0u8; 8192];
+    let mut n = 0;
+    while n < buf.len() {
+        match file.read(&mut buf[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(_) => return None,
+        }
+    }
+    buf.truncate(n);
+    let text = String::from_utf8_lossy(&buf);
+    title_from_text(&text)
+}
+
+/// The title in `text`, by the order above. `None` means use the file name.
+fn title_from_text(text: &str) -> Option<String> {
+    let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
+    let mut lines: Vec<&str> = text.lines().map(|l| l.trim_end_matches('\r')).collect();
+    if lines.first().is_some_and(|l| l.trim() == "---") {
+        let close = lines[1..]
+            .iter()
+            .position(|l| l.trim() == "---" || l.trim() == "...")
+            .map(|i| i + 1)?;
+        let (name, title) = frontmatter_names(&lines[1..close]);
+        if let Some(v) = name.filter(|v| !v.is_empty()) {
+            return Some(v);
+        }
+        if let Some(v) = title.filter(|v| !v.is_empty()) {
+            return Some(v);
+        }
+        lines = lines[close + 1..].to_vec();
+    }
+    let head = lines.iter().find(|l| !l.trim().is_empty())?;
+    h1_title(head)
+}
+
+/// `name` and `title` scalars from a frontmatter block.
+fn frontmatter_names(lines: &[&str]) -> (Option<String>, Option<String>) {
+    let mut name = None;
+    let mut title = None;
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        i += 1;
+        let Some((key, raw)) = line.split_once(':') else {
+            continue;
+        };
+        let key = key.trim().to_ascii_lowercase();
+        if key != "name" && key != "title" {
+            continue;
+        }
+        let value = raw.trim();
+        let scalar = if value == "|" || value == ">" {
+            let mut parts: Vec<&str> = Vec::new();
+            while i < lines.len() {
+                let next = lines[i];
+                if next.trim().is_empty() || next.starts_with(' ') || next.starts_with('\t') {
+                    parts.push(next.trim());
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            parts.join(" ")
+        } else if (value.starts_with('"') && value.ends_with('"') && value.len() >= 2)
+            || (value.starts_with('\'') && value.ends_with('\'') && value.len() >= 2)
+        {
+            value[1..value.len() - 1].to_owned()
+        } else {
+            match value.split_once(" #") {
+                Some((plain, _)) => plain.trim().to_owned(),
+                None => value.to_owned(),
+            }
+        };
+        if key == "name" {
+            name = Some(scalar);
+        } else {
+            title = Some(scalar);
+        }
+    }
+    (name, title)
+}
+
+/// Text of a `# ` heading line (up to three leading spaces), trailing `#` run dropped.
+fn h1_title(line: &str) -> Option<String> {
+    let spaces = line.len() - line.trim_start_matches(' ').len();
+    if spaces > 3 {
+        return None;
+    }
+    let rest = &line[spaces..];
+    let text = rest
+        .strip_prefix("# ")
+        .or_else(|| rest.strip_prefix("#\t"))?
+        .trim();
+    let text = match text.rfind(" #") {
+        Some(at) if text[at + 2..].trim_matches('#').is_empty() => text[..at].trim_end(),
+        _ => text,
+    };
+    (!text.is_empty()).then(|| text.to_owned())
 }
 
 fn file_name(path: &Path) -> &str {
@@ -1112,7 +1252,12 @@ fn markdown_in(dir: &Path, nested: bool, sort: NotesSort) -> Vec<PathBuf> {
     let mut out = Vec::new();
     collect_md(dir, nested, 0, &mut out);
     match sort {
-        NotesSort::Name => out.sort(),
+        NotesSort::Name => out.sort_by(|a, b| {
+            doc_title(a)
+                .to_ascii_lowercase()
+                .cmp(&doc_title(b).to_ascii_lowercase())
+                .then_with(|| a.cmp(b))
+        }),
         NotesSort::Modified => out.sort_by(|a, b| {
             modified_stamp(b)
                 .cmp(&modified_stamp(a))
@@ -1245,6 +1390,54 @@ mod tests {
         assert!(names.iter().any(|n| n == "kept"), "{names:?}");
         assert!(!names.iter().any(|n| n == "gone"), "{names:?}");
         assert!(!names.iter().any(|n| n == "Gone"), "{names:?}");
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    /// Display titles: frontmatter `name` beats `title`, which beats the first
+    /// `# ` heading, which beats the file name. Name sort uses the display title.
+    #[test]
+    fn display_titles_follow_name_title_heading_filename() {
+        let home = std::env::temp_dir().join(format!("meru-notes-title-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let base = home.join("wiki");
+        write(
+            &base.join("zzz.md"),
+            "---\nname: Apple\ntitle: Banana\n---\n# Cherry\n",
+        );
+        write(&base.join("mid.md"), "---\ntitle: Mango\n---\n# Cherry\n");
+        write(&base.join("head.md"), "\n# Kiwi ##\nbody\n");
+        write(&base.join("plain.md"), "just text\n");
+        write(
+            &base.join(".fdesign-md.yaml"),
+            "version: 1\ntitle: Wiki\nfiles: false\n",
+        );
+        let rows = rows_for_roots(&[base.clone()], &home.join("q"), &home, NotesSort::Name);
+        let shown: Vec<String> = rows
+            .iter()
+            .filter_map(|r| match r {
+                NotesRow::File { name, .. } => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
+        // files:false hides the notes themselves; only the marker shows.
+        assert_eq!(shown, [".fdesign-md.yaml"], "{shown:?}");
+        write(
+            &base.join(".fdesign-md.yaml"),
+            "version: 1\ntitle: Wiki\nfiles: true\n",
+        );
+        let rows = rows_for_roots(&[base.clone()], &home.join("q"), &home, NotesSort::Name);
+        let shown: Vec<String> = rows
+            .iter()
+            .filter_map(|r| match r {
+                NotesRow::File { name, .. } => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [".fdesign-md.yaml", "Apple", "Kiwi", "Mango", "plain.md"],
+            "{shown:?}"
+        );
         let _ = fs::remove_dir_all(&home);
     }
 
