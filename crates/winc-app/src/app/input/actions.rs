@@ -753,7 +753,7 @@ impl App {
                 self.toggle_tool_tab(crate::app::tools::ToolKind::Fractalstyler);
             }
             ToggleProblems => self.toggle_tool_tab(crate::app::tools::ToolKind::Problems),
-            ToggleChat => self.toggle_tool_tab(crate::app::tools::ToolKind::Chat),
+            ToggleChat => self.toggle_tool_tab(crate::app::tools::ToolKind::Roam),
             ToggleLiveThemer => {
                 self.toggle_tool_tab(crate::app::tools::ToolKind::LiveThemer);
             }

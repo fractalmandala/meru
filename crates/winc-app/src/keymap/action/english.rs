@@ -255,7 +255,7 @@ impl Action {
             ToggleHungnotes => "Toggle Hungnotes",
             ToggleFractalstyler => "Toggle Fractalstyler",
             ToggleProblems => "Toggle Problems",
-            ToggleChat => "Toggle Agent Chat",
+            ToggleChat => "Toggle Roam",
             ToggleLiveThemer => "Toggle Live Themer",
             ToggleDesignProbe => "Toggle Design Probe",
             OklchLoadSelection => "OKLCH Lab: Load Color at Cursor",

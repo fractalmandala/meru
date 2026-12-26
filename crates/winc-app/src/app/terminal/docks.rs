@@ -397,7 +397,7 @@ impl App {
             return;
         }
         let tabs = self.aux_tabs_in(dock);
-        let chat = ToolKind::Chat.aux_tab();
+        let chat = ToolKind::Roam.aux_tab();
         let first = if right && tabs.contains(&chat) {
             Some(chat)
         } else if right {
@@ -578,8 +578,8 @@ impl App {
             Some(crate::app::AuxTab::Problems) => {
                 self.set_focus(crate::app::tools::ToolKind::Problems.default_focus());
             }
-            Some(crate::app::AuxTab::Chat) => {
-                self.set_focus(crate::app::tools::ToolKind::Chat.default_focus());
+            Some(crate::app::AuxTab::Roam) => {
+                self.set_focus(crate::app::tools::ToolKind::Roam.default_focus());
             }
             Some(crate::app::AuxTab::LiveThemer) => {
                 self.set_focus(crate::app::tools::ToolKind::LiveThemer.default_focus());

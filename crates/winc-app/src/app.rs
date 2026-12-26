@@ -566,8 +566,6 @@ pub enum UserEvent {
     ReplaceAllConfirmed(usize),
     /// Meru Svelte visual design daemon or bridge events.
     Design(design::DesignUserEvent),
-    /// Agent chat (pi) updates and the login-shell environment.
-    Chat(tools::chat::ChatEvent),
 }
 
 /// 键盘焦点所在的区域。

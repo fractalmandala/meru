@@ -84,7 +84,7 @@ If the label is new text, add a key in the three locale files. A literal English
 
 ## Add a panel tab
 
-Tool tabs (Problems, Notes, OKLCH Lab, Fractalstyler, Agent, Live Themer) share one strip. A new tab needs a `ToolKind`, an `AuxTab`, a state struct, a draw function, and a line in `ToolKind::TAB_ORDER`. Copy Live Themer. It is the latest complete example.
+Tool tabs (Problems, Notes, OKLCH Lab, Fractalstyler, Roam, Live Themer, Browser) share one strip. A new tab needs a `ToolKind`, an `AuxTab`, a state struct, a draw function, and a line in `ToolKind::TAB_ORDER`. Copy Live Themer for a drawn panel, or Browser for an embedded page. Roam is the Browser pattern pointed at the local `pi-roam` server: discovery lives in `app/tools/roam.rs` (binary lookup, `pi-roam list --json`, spawn-if-stopped), and the page sync is shared with Browser in `app/tools/browser.rs`.
 
 The tab can sit in the right panel or the bottom panel. `move_aux_tab` already moves it. Do not write a second drag path.
 

@@ -3,13 +3,12 @@
 use pi_chat_core::settings::{AccessMode, ThinkingLevel};
 
 use super::*;
-use crate::app::tools::chat::save_settings_fields;
 
 impl App {
     /// 打开设置时读入 `pi-chat.json`。没有文件时用默认值，绘制时不再读磁盘。
     pub(in crate::app) fn load_pi_settings(&mut self) {
         self.settings.pi =
-            crate::app::tools::chat::load_chat_settings(self.chat_settings_file().as_deref());
+            load_chat_settings(self.chat_settings_file().as_deref());
     }
 
     /// 把 `fields` 写入 `pi-chat.json`，并让代理面板上已显示的权限、模型和思考级别跟上。
@@ -20,13 +19,7 @@ impl App {
         };
         if let Err(error) = save_settings_fields(&path, fields) {
             self.notify(NoticeKind::Error, error.to_string());
-            return;
         }
-        let pi = &self.settings.pi;
-        self.tools.chat.access_mode = pi.access_mode;
-        self.tools.chat.settings_model = pi.model.clone();
-        self.tools.chat.settings_thinking = pi.thinking_level;
-        self.tools.chat.access_loaded = true;
     }
 
     /// 提交程序、提供方或模型。空的程序名写回默认的 `pi`；空的提供方和模型写 `null`。
@@ -187,5 +180,59 @@ pub(crate) fn pi_choice_label(setting: Setting, index: usize) -> &'static str {
             .get(index)
             .map_or("", |&choice| crate::layout::pi_follow_label(choice)),
         _ => "",
+    }
+}
+
+
+/// Environment variable that names another pi chat configuration file.
+pub(super) const SETTINGS_ENV: &str = "MERU_PI_CHAT_SETTINGS";
+
+/// The pi chat configuration file: an explicit override, else `MERU_PI_CHAT_SETTINGS`,
+/// else `pi-chat.json` in the Meru configuration folder.
+pub(super) fn chat_settings_path() -> Option<std::path::PathBuf> {
+    std::env::var_os(SETTINGS_ENV)
+        .map(std::path::PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+        .or_else(|| {
+            winc_config::config_path().map(|config| config.with_file_name("pi-chat.json"))
+        })
+}
+
+/// Reads the pi chat configuration at `path`; a missing or bad file gives the defaults.
+pub(super) fn load_chat_settings(
+    path: Option<&std::path::Path>,
+) -> pi_chat_core::PiChatSettings {
+    path.and_then(|path| pi_chat_core::PiChatSettings::load(path).ok())
+        .unwrap_or_default()
+}
+
+/// Writes `fields` to the configuration at `path` and keeps the other fields as they are.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "pi-chat.json is a local file of this machine"
+)]
+pub(super) fn save_settings_fields(
+    path: &std::path::Path,
+    fields: &[(&str, serde_json::Value)],
+) -> std::io::Result<()> {
+    let mut value: serde_json::Value = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    for (key, field) in fields {
+        value[*key] = field.clone();
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let body = serde_json::to_string_pretty(&value).map_err(std::io::Error::other)? + "\n";
+    std::fs::write(path, body)
+}
+
+impl App {
+    /// The pi chat configuration file of this window.
+    pub(crate) fn chat_settings_file(&self) -> Option<std::path::PathBuf> {
+        self.settings.pi_path.clone().or_else(chat_settings_path)
     }
 }

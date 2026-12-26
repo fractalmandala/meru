@@ -117,8 +117,8 @@ fn tool_probe(hit: ToolHit) -> Probe {
             "crates/winc-app/src/view/tools/fractalstyler.rs"
         }
         ToolHit::ProblemsPanel | ToolHit::ProblemsRow(_) => "crates/winc-app/src/view/tools/problems.rs",
-        ToolHit::ChatPanel | ToolHit::ChatComposer | ToolHit::ChatTranscript => {
-            "crates/winc-app/src/view/tools/chat.rs"
+        ToolHit::RoamPanel | ToolHit::RoamSwitcher | ToolHit::RoamPi(_) => {
+            "crates/winc-app/src/view/tools/roam.rs"
         }
         ToolHit::BrowserPanel | ToolHit::BrowserUrl | ToolHit::BrowserGo => {
             "crates/winc-app/src/view/tools/browser.rs"

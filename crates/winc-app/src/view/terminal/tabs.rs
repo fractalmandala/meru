@@ -188,7 +188,7 @@ fn draw_tool_icon(
         AuxTab::Hungnotes => icons::hungnotes_tool(frame, center, color, clip),
         AuxTab::Fractalstyler => icons::fractalstyler_tool(frame, center, color, clip),
         AuxTab::Problems => icons::problems_tool(frame, center, color, clip),
-        AuxTab::Chat => icons::chat_tool(frame, center, color, clip),
+        AuxTab::Roam => icons::browser_tool(frame, center, color, clip),
         AuxTab::LiveThemer => icons::livethemer_tool(frame, center, color, clip),
         AuxTab::Browser => icons::browser_tool(frame, center, color, clip),
         AuxTab::Outline | AuxTab::Result(_) => {}
@@ -205,7 +205,7 @@ pub(crate) fn aux_label(app: &App, tab: AuxTab) -> std::borrow::Cow<'static, str
         AuxTab::OklchLab => Cow::Borrowed("OKLCH Lab"),
         AuxTab::Hungnotes => Cow::Borrowed("Hungnotes"),
         AuxTab::Fractalstyler => Cow::Borrowed("Fractalstyler"),
-        AuxTab::Chat => Cow::Borrowed("Agent"),
+        AuxTab::Roam => Cow::Borrowed(winc_i18n::t!("workspace-roam-title")),
         AuxTab::LiveThemer => Cow::Borrowed(winc_i18n::t!("workspace-livethemer-title")),
         AuxTab::Browser => Cow::Borrowed(winc_i18n::t!("workspace-browser-title")),
         AuxTab::Problems => {

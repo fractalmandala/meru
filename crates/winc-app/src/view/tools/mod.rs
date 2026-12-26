@@ -2,7 +2,7 @@
 //! OKLCH Lab, Hungnotes, and Fractalstyler.
 
 mod browser;
-mod chat;
+mod roam;
 mod fractalstyler;
 mod hungnotes;
 mod livethemer;
@@ -36,7 +36,7 @@ pub(in crate::view) fn draw_tools(app: &mut App, frame: &mut Frame<'_>) {
             ToolKind::Hungnotes => hungnotes::draw_hungnotes(app, frame, area),
             ToolKind::Fractalstyler => fractalstyler::draw_fractalstyler(app, frame, area),
             ToolKind::Problems => problems::draw_problems(app, frame, area),
-            ToolKind::Chat => chat::draw_chat(app, frame, area),
+            ToolKind::Roam => roam::draw_roam(app, frame, area),
             ToolKind::LiveThemer => livethemer::draw_livethemer(app, frame, area),
             ToolKind::Browser => browser::draw_browser(app, frame, area),
         });
@@ -187,8 +187,6 @@ pub(super) enum CodeHighlight {
     Markdown,
     /// Sass / SCSS / CSS (Fractalstyler).
     Sass,
-    /// Plain text (Agent chat composer).
-    Plain,
 }
 
 /// Draw a scrollable, line-wrapped, syntax-tinted multiline [`TextField`] with optional line numbers,
@@ -547,7 +545,6 @@ fn draw_highlighted_segment(
     };
     let trimmed = expanded.trim_start();
     let color = match mode {
-        CodeHighlight::Plain => p.text,
         CodeHighlight::Markdown => {
             if trimmed.starts_with('#') {
                 p.accent

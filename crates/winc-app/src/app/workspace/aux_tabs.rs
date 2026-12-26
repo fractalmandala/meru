@@ -45,8 +45,8 @@ pub(crate) enum AuxTab {
     Fractalstyler,
     /// 问题面板。
     Problems,
-    /// Agent 对话面板（pi）。
-    Chat,
+    /// Roam panel: the Pi Roam page.
+    Roam,
     /// Live Themer 实时改色面板。
     LiveThemer,
     /// Browser panel for dev servers.
@@ -77,7 +77,7 @@ impl App {
             AuxTab::Hungnotes => self.tool_right(crate::app::tools::ToolKind::Hungnotes),
             AuxTab::Fractalstyler => self.tool_right(crate::app::tools::ToolKind::Fractalstyler),
             AuxTab::Problems => self.tool_right(crate::app::tools::ToolKind::Problems),
-            AuxTab::Chat => self.tool_right(crate::app::tools::ToolKind::Chat),
+            AuxTab::Roam => self.tool_right(crate::app::tools::ToolKind::Roam),
             AuxTab::LiveThemer => self.tool_right(crate::app::tools::ToolKind::LiveThemer),
             AuxTab::Browser => self.tool_right(crate::app::tools::ToolKind::Browser),
         }
@@ -211,7 +211,7 @@ impl App {
             AuxTab::Hungnotes => self.show_tool_tab(crate::app::tools::ToolKind::Hungnotes),
             AuxTab::Fractalstyler => self.show_tool_tab(crate::app::tools::ToolKind::Fractalstyler),
             AuxTab::Problems => self.show_tool_tab(crate::app::tools::ToolKind::Problems),
-            AuxTab::Chat => self.show_tool_tab(crate::app::tools::ToolKind::Chat),
+            AuxTab::Roam => self.show_tool_tab(crate::app::tools::ToolKind::Roam),
             AuxTab::LiveThemer => self.show_tool_tab(crate::app::tools::ToolKind::LiveThemer),
             AuxTab::Browser => self.show_tool_tab(crate::app::tools::ToolKind::Browser),
         }
@@ -235,7 +235,7 @@ impl App {
             | AuxTab::Hungnotes
             | AuxTab::Fractalstyler
             | AuxTab::Problems
-            | AuxTab::Chat
+            | AuxTab::Roam
             | AuxTab::LiveThemer
             | AuxTab::Browser => {}
         }
@@ -296,7 +296,7 @@ impl App {
             | AuxTab::Hungnotes
             | AuxTab::Fractalstyler
             | AuxTab::Problems
-            | AuxTab::Chat
+            | AuxTab::Roam
             | AuxTab::LiveThemer
             | AuxTab::Browser => {
                 if let Some(kind) = crate::app::tools::ToolKind::from_aux_tab(tab) {

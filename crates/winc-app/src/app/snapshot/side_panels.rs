@@ -53,8 +53,8 @@ fn right_and_bottom_shortcuts_act_on_a_side_b2_b4() {
             "position_right={position_right}"
         );
         assert!(!app.terminal.dock(bottom).open);
-        assert!(app.tool_tab_shown(ToolKind::Chat));
-        assert_eq!(app.focus, Focus::Tool(ToolFocus::ChatComposer));
+        assert!(app.tool_tab_shown(ToolKind::Roam));
+        assert_eq!(app.focus, Focus::Tool(ToolFocus::RoamPanel));
 
         // ⌘⌥B again hides it, and the focus goes back to the editor (B8).
         app.run_action(Action::ToggleRightPanel);
@@ -83,7 +83,7 @@ fn right_panel_comes_back_with_its_last_tab_b5() {
     app.run_action(Action::ToggleRightPanel);
     assert!(app.terminal.dock(right).open);
     assert!(app.tool_tab_shown(ToolKind::Hungnotes));
-    assert!(!app.tool_tab_shown(ToolKind::Chat));
+    assert!(!app.tool_tab_shown(ToolKind::Roam));
     assert_eq!(app.focus, Focus::Tool(ToolFocus::HungnotesBody));
 }
 
@@ -137,7 +137,7 @@ fn tool_tabs_are_fixed_in_order_with_no_close_b15_b17() {
     assert_eq!(
         app.aux_tabs_in(right),
         [
-            AuxTab::Chat,
+            AuxTab::Roam,
             AuxTab::LiveThemer,
             AuxTab::Browser,
             AuxTab::Fractalstyler,
@@ -153,7 +153,7 @@ fn tool_tabs_are_fixed_in_order_with_no_close_b15_b17() {
     assert_eq!(
         order,
         [
-            AuxTab::Chat,
+            AuxTab::Roam,
             AuxTab::LiveThemer,
             AuxTab::Browser,
             AuxTab::Fractalstyler,
@@ -209,7 +209,7 @@ fn narrow_strip_shows_icons_only_b19() {
     app.relayout();
     let default = strip_tabs(&mut app, right);
     for (rect, tab) in &default {
-        if *tab != AuxTab::Chat {
+        if *tab != AuxTab::Roam {
             assert!(fixed_tab_icon_only(rect.w), "default panel: {default:?}");
         }
     }
@@ -257,7 +257,7 @@ fn moved_tool_tab_stays_and_its_state_stays_b21_b25() {
 #[test]
 fn panel_stays_open_when_its_last_terminal_closes_b22() {
     // The terminal panel on the right (Agent first), then at the bottom (Problems).
-    for (position_right, tool) in [(true, AuxTab::Chat), (false, AuxTab::Problems)] {
+    for (position_right, tool) in [(true, AuxTab::Roam), (false, AuxTab::Problems)] {
         let dir = sample_folder(&format!("side-panels-b22-{position_right}"));
         let mut app = app_with(&dir, false);
         with_position(&mut app, position_right);
@@ -314,7 +314,7 @@ fn a_fixed_tab_that_fills_a_blank_panel_never_takes_the_focus() {
     app.move_aux_tab(AuxTab::Hungnotes, false);
     assert_eq!(
         app.shown_aux_tab_in(app.side_dock(true)),
-        Some(AuxTab::Chat)
+        Some(AuxTab::Roam)
     );
     assert!(app.tool_tab_shown(ToolKind::Hungnotes));
     assert_eq!(app.focus, Focus::Tool(ToolFocus::HungnotesBody));
@@ -338,7 +338,7 @@ fn right_shortcut_with_nothing_to_show_changes_nothing_b7() {
     let mut app = app_with(&dir, false);
     app.config.terminal_enabled = Some(false);
     for tab in [
-        AuxTab::Chat,
+        AuxTab::Roam,
         AuxTab::LiveThemer,
         AuxTab::Browser,
         AuxTab::Fractalstyler,
@@ -646,4 +646,27 @@ fn project_menu_offers_open_in_terminal() {
     let commands: Vec<crate::app::input::context_menu::MenuCommand> =
         menu_commands(&app).into_iter().map(|(c, _)| c).collect();
     assert!(commands.contains(&crate::app::input::context_menu::MenuCommand::OpenInTerminal), "{commands:?}");
+}
+
+/// The Roam tab replaces Agent: its switcher lists Pis and a row click selects one.
+#[test]
+fn roam_switcher_selects_a_pi() {
+    use crate::app::tools::roam::PiInfo;
+
+    let dir = sample_folder("roam-switcher");
+    let mut app = app_with(&dir, false);
+    app.show_tool_tab(ToolKind::Roam);
+    app.tools.roam.pis = vec![
+        PiInfo { name: "default".into(), state: "running".into(), port: Some(8799) },
+        PiInfo { name: "dev".into(), state: "stopped".into(), port: None },
+    ];
+    paint(&mut app);
+    let switcher = *app.hits.tools.iter().find(|(_, h)| *h == ToolHit::RoamSwitcher).map(|(r, _)| r).expect("switcher hit");
+    click(&mut app, (switcher.x + switcher.w / 2.0, switcher.y + switcher.h / 2.0));
+    assert!(app.tools.roam.picker_open);
+    paint(&mut app);
+    let row = *app.hits.tools.iter().find(|(_, h)| *h == ToolHit::RoamPi(1)).map(|(r, _)| r).expect("pi row hit");
+    click(&mut app, (row.x + row.w / 2.0, row.y + row.h / 2.0));
+    assert_eq!(app.tools.roam.selected.as_deref(), Some("dev"));
+    assert!(!app.tools.roam.picker_open);
 }

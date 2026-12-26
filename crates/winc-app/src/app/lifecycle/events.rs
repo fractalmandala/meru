@@ -822,7 +822,6 @@ impl App {
             }
             UserEvent::Indexed => {
                 self.picker_indexed();
-                self.chat_index_changed();
             }
             UserEvent::QuitRequested => self.ask_quit(),
             UserEvent::SaveChoice(choice) => self.answer_save_prompt(choice),
@@ -1004,7 +1003,6 @@ impl App {
             UserEvent::GifReady => {}
             UserEvent::Terminal => self.poll_terminal(),
             UserEvent::Design(event) => self.handle_design_event(event),
-            UserEvent::Chat(event) => self.handle_chat_event(event),
         }
     }
 

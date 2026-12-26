@@ -20,7 +20,6 @@ use crate::layout::{
 
 mod breadcrumb;
 mod canvas;
-mod chat;
 mod design_probe;
 mod editor;
 #[cfg(unix)]

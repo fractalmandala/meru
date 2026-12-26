@@ -97,7 +97,7 @@ impl App {
         }
     }
 
-    /// Sync the native web view bounds, visibility, and page with the panel.
+    /// Sync the Browser panel's native web view with its page state.
     #[cfg(target_os = "macos")]
     pub(crate) fn sync_browser_webview(&mut self) {
         let Some(window) = self.window.handle.clone() else {
@@ -109,23 +109,8 @@ impl App {
             && !self.overlays.picker.open
             && self.overlays.form_dialog.is_none()
             && !self.tools.browser.current_url.is_empty();
-        let rect = self.tools.browser.content_rect;
-        let drawable = rect.w > 10.0 && rect.h > 10.0;
-        if shown && drawable && self.tools.browser.webview.is_none() {
-            self.tools.browser.webview =
-                crate::macos::DesignWebView::new(&window, |_| {});
-        }
-        let window_h = self.layout.window.h;
-        let zoom = self.zoom();
-        let current = self.tools.browser.current_url.clone();
-        if let Some(webview) = &mut self.tools.browser.webview {
-            webview.set_frame(&window, rect, window_h, zoom);
-            webview.set_visible(&window, shown && drawable);
-            if shown && drawable && self.tools.browser.loaded_url != current {
-                webview.load_url(&current);
-                self.tools.browser.loaded_url = current;
-            }
-        }
+        let (window_h, zoom) = (self.layout.window.h, self.zoom());
+        sync_page(&window, window_h, zoom, shown, &mut self.tools.browser);
     }
 
     /// Non-macOS no-op stub for [`Self::sync_browser_webview`].
@@ -154,6 +139,32 @@ impl App {
         }
         self.reset_blink();
         self.request_redraw();
+    }
+}
+
+/// Sync one page state's native web view: bounds, visibility, and the loaded
+/// address. Shared by the Browser and Roam panels.
+#[cfg(target_os = "macos")]
+pub(crate) fn sync_page(
+    window: &winit::window::Window,
+    window_h: f32,
+    zoom: f32,
+    shown: bool,
+    state: &mut BrowserState,
+) {
+    let rect = state.content_rect;
+    let drawable = rect.w > 10.0 && rect.h > 10.0;
+    if shown && drawable && state.webview.is_none() {
+        state.webview = crate::macos::DesignWebView::new(window, |_| {});
+    }
+    let current = state.current_url.clone();
+    if let Some(webview) = &mut state.webview {
+        webview.set_frame(window, rect, window_h, zoom);
+        webview.set_visible(window, shown && drawable);
+        if shown && drawable && state.loaded_url != current {
+            webview.load_url(&current);
+            state.loaded_url = current;
+        }
     }
 }
 

@@ -5,7 +5,7 @@
 //! and movable to the other panel. Command Palette actions show a tool's tab.
 
 pub mod browser;
-pub mod chat;
+pub mod roam;
 pub mod fractalstyler;
 pub mod hungnotes;
 pub mod livethemer;
@@ -20,7 +20,7 @@ use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 
 use self::browser::BrowserState;
-use self::chat::ChatState;
+use self::roam::RoamState;
 use self::fractalstyler::FractalstylerState;
 use self::hungnotes::HungnotesState;
 use self::livethemer::LiveThemerState;
@@ -41,8 +41,8 @@ pub enum ToolKind {
     Fractalstyler,
     /// Dockable live workspace Problems panel.
     Problems,
-    /// Agent chat with the pi coding agent.
-    Chat,
+    /// Roam: the Pi Roam page in the panel web view.
+    Roam,
     /// Live Themer: live-edit the active theme's colors.
     LiveThemer,
     /// Browser: view a dev server in a panel.
@@ -56,14 +56,14 @@ impl ToolKind {
         Self::Hungnotes,
         Self::Fractalstyler,
         Self::Problems,
-        Self::Chat,
+        Self::Roam,
         Self::LiveThemer,
         Self::Browser,
     ];
 
     /// Order of the fixed tool tabs in a panel's tab strip.
     pub const TAB_ORDER: [Self; 7] = [
-        Self::Chat,
+        Self::Roam,
         Self::LiveThemer,
         Self::Browser,
         Self::Fractalstyler,
@@ -79,7 +79,7 @@ impl ToolKind {
             Self::Hungnotes => AuxTab::Hungnotes,
             Self::Fractalstyler => AuxTab::Fractalstyler,
             Self::Problems => AuxTab::Problems,
-            Self::Chat => AuxTab::Chat,
+            Self::Roam => AuxTab::Roam,
             Self::LiveThemer => AuxTab::LiveThemer,
             Self::Browser => AuxTab::Browser,
         }
@@ -92,7 +92,7 @@ impl ToolKind {
             Self::Hungnotes => Focus::Tool(ToolFocus::HungnotesBody),
             Self::Fractalstyler => Focus::Tool(ToolFocus::FractalstylerBody),
             Self::Problems => Focus::Tool(ToolFocus::ProblemsPanel),
-            Self::Chat => Focus::Tool(ToolFocus::ChatComposer),
+            Self::Roam => Focus::Tool(ToolFocus::RoamPanel),
             Self::LiveThemer => Focus::Tool(ToolFocus::LiveThemerPanel),
             Self::Browser => Focus::Tool(ToolFocus::BrowserPanel),
         }
@@ -105,7 +105,7 @@ impl ToolKind {
             Self::Hungnotes => "hungnotes",
             Self::Fractalstyler => "fractalstyler",
             Self::Problems => "problems",
-            Self::Chat => "chat",
+            Self::Roam => "roam",
             Self::LiveThemer => "livethemer",
             Self::Browser => "browser",
         }
@@ -118,7 +118,7 @@ impl ToolKind {
             "hungnotes" => Some(Self::Hungnotes),
             "fractalstyler" => Some(Self::Fractalstyler),
             "problems" => Some(Self::Problems),
-            "chat" => Some(Self::Chat),
+            "chat" | "roam" => Some(Self::Roam),
             "livethemer" => Some(Self::LiveThemer),
             "browser" => Some(Self::Browser),
             _ => None,
@@ -132,7 +132,7 @@ impl ToolKind {
             AuxTab::Hungnotes => Some(Self::Hungnotes),
             AuxTab::Fractalstyler => Some(Self::Fractalstyler),
             AuxTab::Problems => Some(Self::Problems),
-            AuxTab::Chat => Some(Self::Chat),
+            AuxTab::Roam => Some(Self::Roam),
             AuxTab::LiveThemer => Some(Self::LiveThemer),
             AuxTab::Browser => Some(Self::Browser),
             AuxTab::Outline | AuxTab::Result(_) => None,
@@ -182,10 +182,8 @@ pub enum ToolFocus {
     FractalstylerBody,
     /// Problems panel list/header focused (non-text interactive surface).
     ProblemsPanel,
-    /// Agent chat message box.
-    ChatComposer,
-    /// Agent chat query field of the model picker.
-    ChatModelQuery,
+    /// Roam panel focused (the page, not a text field).
+    RoamPanel,
     /// Live Themer panel focused (no text input focused).
     LiveThemerPanel,
     /// Live Themer new-theme name input field.
@@ -206,7 +204,7 @@ impl ToolFocus {
             | Self::FractalstylerNewFile
             | Self::FractalstylerBody => ToolKind::Fractalstyler,
             Self::ProblemsPanel => ToolKind::Problems,
-            Self::ChatComposer | Self::ChatModelQuery => ToolKind::Chat,
+            Self::RoamPanel => ToolKind::Roam,
             Self::LiveThemerPanel | Self::LiveThemerName => ToolKind::LiveThemer,
             Self::BrowserPanel | Self::BrowserUrl => ToolKind::Browser,
         }
@@ -310,42 +308,16 @@ pub enum ToolHit {
     /// Virtualized row in the Problems list (file header or diagnostic item).
     ProblemsRow(usize),
 
-    /// Background of the Agent chat panel.
-    ChatPanel,
-    /// Agent chat "New" session button.
-    ChatNew,
-    /// Agent chat "Stop" button.
-    ChatStop,
-    /// Agent chat "Restart" button.
-    ChatRestart,
-    /// Agent chat access mode picker button.
-    ChatAccess,
-    /// Agent chat access mode picker row (index into `AccessMode::ALL`).
-    ChatAccessRow(usize),
-    /// Agent chat model picker button.
-    ChatModel,
-    /// Agent chat model picker row (index into the rows for the query and the chip).
-    ChatModelRow(usize),
-    /// Agent chat query field of the model picker.
-    ChatModelQuery,
-    /// Agent chat star of a model row (index into the rows for the query and the chip).
-    ChatModelStar(usize),
-    /// Agent chat chip of the model popover (index into the chips).
-    ChatModelChip(usize),
-    /// Agent chat background of the model popover.
-    ChatModelPopover,
-    /// Agent chat thinking level button.
-    ChatThinking,
-    /// Agent chat thinking level row (index into the rows of the list).
-    ChatThinkingRow(usize),
-    /// Agent chat dialog button at index.
-    ChatDialogButton(usize),
-    /// Agent chat mention list row (index into the matches).
-    ChatMentionRow(usize),
-    /// Agent chat transcript.
-    ChatTranscript,
-    /// Agent chat message box.
-    ChatComposer,
+    /// Background of the Roam panel (the page area).
+    RoamPanel,
+    /// Roam Pi switcher button.
+    RoamSwitcher,
+    /// Roam Pi switcher row (index into the listed Pis).
+    RoamPi(usize),
+    /// Roam Reload button.
+    RoamReload,
+    /// Roam Pop Out button (system browser window).
+    RoamPopOut,
 
     /// Background of the Live Themer panel.
     LiveThemerPanel,
@@ -385,8 +357,6 @@ impl ToolHit {
                 | Self::FractalSearchField
                 | Self::FractalNewFileField
                 | Self::FractalBodyField
-                | Self::ChatComposer
-                | Self::ChatModelQuery
                 | Self::LiveThemerNewField
                 | Self::BrowserUrl
         )
@@ -400,11 +370,9 @@ impl ToolHit {
                 | Self::HungnotesPanel
                 | Self::FractalPanel
                 | Self::ProblemsPanel
-                | Self::ChatPanel
+                | Self::RoamPanel
                 | Self::LiveThemerPanel
                 | Self::BrowserPanel
-                | Self::ChatTranscript
-                | Self::ChatModelPopover
                 | Self::OklchSlider(_)
                 | Self::OklchGraph(_)
                 | Self::OklchCloud
@@ -436,8 +404,8 @@ pub struct ToolsState {
     pub fractalstyler_dock: ToolDock,
     /// Dock state for Problems (defaults to bottom panel: `right: false`).
     pub problems_dock: ToolDock,
-    /// Dock state for Agent chat.
-    pub chat_dock: ToolDock,
+    /// Dock state for Roam.
+    pub roam_dock: ToolDock,
     /// Dock state for Live Themer.
     pub livethemer_dock: ToolDock,
     /// Dock state for Browser.
@@ -452,8 +420,8 @@ pub struct ToolsState {
     pub fractalstyler: FractalstylerState,
     /// Problems panel state.
     pub problems: ProblemsState,
-    /// Agent chat state.
-    pub chat: ChatState,
+    /// Roam state.
+    pub roam: RoamState,
     /// Live Themer state.
     pub livethemer: LiveThemerState,
     /// Browser state.
@@ -470,7 +438,7 @@ impl Default for ToolsState {
                 right: false,
                 ..ToolDock::default()
             },
-            chat_dock: ToolDock::default(),
+            roam_dock: ToolDock::default(),
             livethemer_dock: ToolDock::default(),
             browser_dock: ToolDock::default(),
             pinned_aux: Vec::new(),
@@ -478,7 +446,7 @@ impl Default for ToolsState {
             hungnotes: HungnotesState::default(),
             fractalstyler: FractalstylerState::default(),
             problems: ProblemsState::default(),
-            chat: ChatState::default(),
+            roam: RoamState::default(),
             livethemer: LiveThemerState::default(),
             browser: BrowserState::default(),
         }
@@ -493,7 +461,7 @@ impl ToolsState {
             ToolKind::Hungnotes => self.hungnotes_dock,
             ToolKind::Fractalstyler => self.fractalstyler_dock,
             ToolKind::Problems => self.problems_dock,
-            ToolKind::Chat => self.chat_dock,
+            ToolKind::Roam => self.roam_dock,
             ToolKind::LiveThemer => self.livethemer_dock,
             ToolKind::Browser => self.browser_dock,
         }
@@ -506,7 +474,7 @@ impl ToolsState {
             ToolKind::Hungnotes => &mut self.hungnotes_dock,
             ToolKind::Fractalstyler => &mut self.fractalstyler_dock,
             ToolKind::Problems => &mut self.problems_dock,
-            ToolKind::Chat => &mut self.chat_dock,
+            ToolKind::Roam => &mut self.roam_dock,
             ToolKind::LiveThemer => &mut self.livethemer_dock,
             ToolKind::Browser => &mut self.browser_dock,
         }
@@ -569,10 +537,7 @@ impl App {
                 self.tools.fractalstyler.ensure_initialized(root.as_deref());
             }
             ToolKind::Problems => self.refresh_problems(),
-            ToolKind::Chat => {
-                self.chat_load_access_mode();
-                self.ensure_chat();
-            }
+            ToolKind::Roam => self.ensure_roam_discovery(),
             ToolKind::LiveThemer => self.live_themer_sync(),
             ToolKind::Browser => {}
         }
@@ -680,7 +645,6 @@ impl App {
                 bump(due);
             }
         }
-        self.chat_tick();
         if let Some((_, at)) = self.tools.oklch.copied {
             let clear_at = at + Duration::from_millis(900);
             if now >= clear_at {
@@ -697,8 +661,7 @@ impl App {
     pub(in crate::app) fn tool_focused_field(&mut self, tf: ToolFocus) -> Option<&mut TextField> {
         match tf {
             ToolFocus::OklchPanel | ToolFocus::ProblemsPanel => None,
-            ToolFocus::ChatComposer => Some(&mut self.tools.chat.composer),
-            ToolFocus::ChatModelQuery => Some(&mut self.tools.chat.model_query),
+            ToolFocus::RoamPanel => None,
             ToolFocus::LiveThemerPanel => None,
             ToolFocus::LiveThemerName => Some(&mut self.tools.livethemer.name_field),
             ToolFocus::BrowserPanel => None,
@@ -726,8 +689,7 @@ impl App {
             }
             ToolFocus::FractalstylerNewFile => {}
             ToolFocus::FractalstylerBody => self.tools.fractalstyler.mark_dirty(),
-            ToolFocus::ChatComposer => self.chat_composer_changed(),
-            ToolFocus::ChatModelQuery => self.tools.chat.reset_model_selection(),
+            ToolFocus::RoamPanel => {}
             ToolFocus::LiveThemerPanel | ToolFocus::LiveThemerName => {}
             ToolFocus::BrowserPanel | ToolFocus::BrowserUrl => {}
         }
@@ -752,7 +714,7 @@ impl App {
                     ToolKind::Hungnotes => ToolHit::HungnotesPanel,
                     ToolKind::Fractalstyler => ToolHit::FractalPanel,
                     ToolKind::Problems => ToolHit::ProblemsPanel,
-                    ToolKind::Chat => ToolHit::ChatPanel,
+                    ToolKind::Roam => ToolHit::RoamPanel,
                     ToolKind::LiveThemer => ToolHit::LiveThemerPanel,
                     ToolKind::Browser => ToolHit::BrowserPanel,
                 });
@@ -770,7 +732,7 @@ impl App {
 
     /// Scroll the active tool panel by vertical delta `dy` (logical pixels; positive scrolls down).
     /// `along` is the main axis of the wheel, for rows that scroll sideways.
-    pub(in crate::app) fn scroll_tool_by(&mut self, kind: ToolKind, dy: f32, along: f32) {
+    pub(in crate::app) fn scroll_tool_by(&mut self, kind: ToolKind, dy: f32, _along: f32) {
         match kind {
             ToolKind::OklchLab => {
                 let s = &mut self.tools.oklch;
@@ -805,30 +767,7 @@ impl App {
                 s.max_scroll = max_scroll;
                 s.scroll = (s.scroll + dy).clamp(0.0, max_scroll);
             }
-            ToolKind::Chat => {
-                let (x, y) = self.pointer.mouse;
-                let s = &mut self.tools.chat;
-                if s.model_open && s.model_rect.is_some_and(|r| r.contains(x, y)) {
-                    // The wheel over the popover never scrolls the transcript under it.
-                    if s.chip_rect.contains(x, y) {
-                        s.chip_scroll = (s.chip_scroll + along).clamp(0.0, s.chip_max_scroll);
-                    } else if s.model_list_rect.contains(x, y) {
-                        s.model_scroll = (s.model_scroll + dy).clamp(0.0, s.model_max_scroll);
-                    }
-                } else if s.composer_rect.contains(x, y) {
-                    s.composer.view.scroll = (s.composer.view.scroll + dy).max(0.0);
-                } else if let Some(m) = s
-                    .mention
-                    .as_mut()
-                    .filter(|_| s.mention_rect.is_some_and(|r| r.contains(x, y)))
-                {
-                    let max_first = m.matches.len().saturating_sub(chat::MENTION_VISIBLE);
-                    let step = if dy > 0.0 { 1 } else { -1 };
-                    m.first = m.first.saturating_add_signed(step).min(max_first);
-                } else {
-                    s.scroll_by(dy);
-                }
-            }
+            ToolKind::Roam => {}
             ToolKind::Browser => {}
             ToolKind::LiveThemer => {
                 let s = &mut self.tools.livethemer;
@@ -890,24 +829,11 @@ impl App {
             | ToolHit::ProblemsFilterInfo
             | ToolHit::ProblemsRow(_) => self.press_problems_hit(hit),
 
-            ToolHit::ChatPanel
-            | ToolHit::ChatNew
-            | ToolHit::ChatStop
-            | ToolHit::ChatRestart
-            | ToolHit::ChatAccess
-            | ToolHit::ChatAccessRow(_)
-            | ToolHit::ChatModel
-            | ToolHit::ChatModelRow(_)
-            | ToolHit::ChatModelQuery
-            | ToolHit::ChatModelStar(_)
-            | ToolHit::ChatModelChip(_)
-            | ToolHit::ChatModelPopover
-            | ToolHit::ChatThinking
-            | ToolHit::ChatThinkingRow(_)
-            | ToolHit::ChatDialogButton(_)
-            | ToolHit::ChatMentionRow(_)
-            | ToolHit::ChatTranscript
-            | ToolHit::ChatComposer => self.press_chat_hit(hit, x, y, clicks),
+            ToolHit::RoamPanel
+            | ToolHit::RoamSwitcher
+            | ToolHit::RoamPi(_)
+            | ToolHit::RoamReload
+            | ToolHit::RoamPopOut => self.press_roam_hit(hit, x, y, clicks),
 
             ToolHit::LiveThemerPanel
             | ToolHit::LiveThemerToggle
@@ -947,9 +873,6 @@ impl App {
         if !self.on_key_tool_key(tf, &event.logical_key, base, cmd) {
             self.on_key_field(event, base, cmd);
         }
-        if tf == ToolFocus::ChatComposer {
-            self.chat_sync_mention();
-        }
     }
 
     /// Handle non-field and tool-specific shortcuts when `self.focus` is `Focus::Tool(tf)`.
@@ -975,7 +898,7 @@ impl App {
                 }
                 ToolKind::OklchLab
                 | ToolKind::Problems
-                | ToolKind::Chat
+                | ToolKind::Roam
                 | ToolKind::LiveThemer
                 | ToolKind::Browser => {}
             }
@@ -1037,8 +960,11 @@ impl App {
                 }
                 self.on_key_problems(key);
             }
-            ToolFocus::ChatComposer => handled = self.on_key_chat(key, cmd),
-            ToolFocus::ChatModelQuery => handled = self.on_key_chat_model(key),
+            ToolFocus::RoamPanel => {
+                if matches!(key, Key::Named(NamedKey::Escape)) {
+                    self.set_focus(Focus::Editor);
+                }
+            }
             ToolFocus::OklchFormat(_) | ToolFocus::OklchChannel(_) => match key {
                 Key::Named(NamedKey::Enter | NamedKey::Escape) => {
                     self.oklch_normalize_fields();
@@ -1213,12 +1139,9 @@ impl App {
             ToolHit::ProblemsFilterErrors => "Toggle error diagnostics",
             ToolHit::ProblemsFilterWarnings => "Toggle warning diagnostics",
             ToolHit::ProblemsFilterInfo => "Toggle info and hint diagnostics",
-            ToolHit::ChatNew => "Start a new pi session",
-            ToolHit::ChatStop => "Stop the agent (Escape)",
-            ToolHit::ChatRestart => "Start pi again",
-            ToolHit::ChatAccess => "Access mode",
-            ToolHit::ChatModel => "Model",
-            ToolHit::ChatThinking => "Thinking level",
+            ToolHit::RoamSwitcher => "Choose a Pi",
+            ToolHit::RoamReload => "Reload the page",
+            ToolHit::RoamPopOut => "Open in a browser window",
             ToolHit::LiveThemerToggle => "Live editing of the active theme",
             ToolHit::LiveThemerProbe => "Name the widget under the pointer",
             ToolHit::BrowserGo => "Load the address",

@@ -15,7 +15,7 @@ fn pi_settings_page_writes_the_field() {
     .unwrap();
 
     let mut app = blank_app(false);
-    app.tools.chat.settings_path = Some(path.clone());
+    app.settings.pi_path = Some(path.clone());
     app.frame.renderer = Some(offscreen(&app, (860.0, 720.0), SCALE));
     app.relayout();
     app.open_settings();

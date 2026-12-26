@@ -60,6 +60,8 @@ pub struct SettingsState {
     pub open: bool,
     /// 打开浮层时读入的 Pi 设置；绘制和改动都用这一份，写入时只改对应字段。
     pub(crate) pi: pi_chat_core::PiChatSettings,
+    /// Test/app override for the pi chat configuration file.
+    pub(crate) pi_path: Option<PathBuf>,
     /// 本次打开了只对新终端生效的设置、且已有终端：关闭浮层时提示。
     pub(crate) new_terminal_hint: bool,
     /// 当前选中的设置项，由键盘上下键或鼠标点击选中；右侧显示的是该设置项所在的那一页。

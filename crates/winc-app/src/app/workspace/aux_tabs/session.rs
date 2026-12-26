@@ -53,7 +53,7 @@ impl App {
                 | AuxTab::Hungnotes
                 | AuxTab::Fractalstyler
                 | AuxTab::Problems
-                | AuxTab::Chat
+                | AuxTab::Roam
                 | AuxTab::LiveThemer
                 | AuxTab::Browser => None,
             });
@@ -121,7 +121,7 @@ impl App {
                     | AuxTab::Hungnotes
                     | AuxTab::Fractalstyler
                     | AuxTab::Problems
-                    | AuxTab::Chat
+                    | AuxTab::Roam
                     | AuxTab::LiveThemer
                 | AuxTab::Browser => None,
                 };
